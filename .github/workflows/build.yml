@@ -1994,7 +1994,162 @@ jobs:
           s=s.replace(b,fn+b,1)
           open(p,'w',encoding='utf-8').write(s)
           PY
+- name: Patch Google ID login and separate app
+        run: |
+          python3 - <<'PY'
+          for fn in ['settings.gradle.kts', 'app/src/main/AndroidManifest.xml', 'app/src/main/res/layout/activity_main.xml']:
+            txt = open(fn, encoding='utf-8').read().replace('ABH Browser', 'abh browser')
+            open(fn, 'w', encoding='utf-8').write(txt)
 
+          g = 'app/build.gradle.kts'
+          gs = open(g, encoding='utf-8').read()
+          assert 'applicationId = "com.abh.browser"' in gs
+          gs = gs.replace('applicationId = "com.abh.browser"', 'applicationId = "com.abh.browser.plus"', 1)
+          open(g, 'w', encoding='utf-8').write(gs)
+
+          p = 'app/src/main/java/com/example/ytdl/MainActivity.kt'
+          s = open(p, encoding='utf-8').read()
+          s = s.replace('setContentTitle("ABH Browser")', 'setContentTitle("abh browser")')
+          s = s.replace("Allow 'Install unknown apps' for ABH Browser", "Allow 'Install unknown apps' for abh browser")
+
+          a1 = 'import androidx.webkit.ProfileStore'
+          assert s.count(a1) == 1
+          s = s.replace(a1, a1 + '\nimport androidx.webkit.UserAgentMetadata\nimport androidx.webkit.WebSettingsCompat', 1)
+
+          a2 = 'private var col = DARK; private var barsHidden = false; private var lastBarToggle = 0L'
+          assert s.count(a2) == 1
+          s = s.replace(a2, a2 + '\n private var pristineUaMeta: UserAgentMetadata? = null', 1)
+
+          a3 = 'private fun isAudioUrl(u: String) = urlExt(u) in AUDIO_EXTS'
+          assert s.count(a3) == 1
+          s = s.replace(a3, a3 + r'''
+
+           private fun isGoogleAuthUrl(u: String?): Boolean {
+            if (u.isNullOrBlank()) return false
+            val h = (Uri.parse(u).host ?: "").lowercase(Locale.US)
+            return h == "accounts.youtube.com" || h == "myaccount.google.com" || h == "ogs.google.com" || Regex("^accounts\\.google\\.[a-z.]+$").matches(h)
+           }
+
+           private fun handleSpecialScheme(view: WebView?, u: String): Boolean {
+            val low = u.lowercase(Locale.US)
+            if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("about:") || low.startsWith("data:") || low.startsWith("blob:") || low.startsWith("javascript:")) return false
+            if (low.startsWith("intent://")) {
+             try {
+              val it2 = Intent.parseUri(u, Intent.URI_INTENT_SCHEME)
+              if (it2.resolveActivity(packageManager) != null) { startActivity(it2); return true }
+              val fb = it2.getStringExtra("browser_fallback_url")
+              if (!fb.isNullOrEmpty() && (fb.startsWith("http://") || fb.startsWith("https://"))) { view?.loadUrl(fb); return true }
+             } catch (_: Exception) { }
+             return true
+            }
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) { }
+            return true
+           }''', 1)
+
+          a4 = 'if (w != null && (w.url ?: "").contains("youtube.com")) w.evaluateJavascript(TITLE_JS, null) else if (w != null) w.evaluateJavascript(MEDIA_JS, null); if (w != null) w.evaluateJavascript(BEST_JS, null)'
+          assert s.count(a4) == 1
+          s = s.replace(a4, 'if (w == null || isGoogleAuthUrl(w.url)) return\n  if ((w.url ?: "").contains("youtube.com")) w.evaluateJavascript(TITLE_JS, null) else w.evaluateJavascript(MEDIA_JS, null); w.evaluateJavascript(BEST_JS, null)', 1)
+
+          a5 = 'private val chromeUa: String by lazy { try { WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace(" Version/4.0", "") } catch (e: Exception) { MOBILE_UA } }'
+          assert s.count(a5) == 1
+          s = s.replace(a5, 'private val chromeUa: String by lazy { try { WebSettings.getDefaultUserAgent(this).replace("; wv)", ")").replace("; wv;", ";").replace(" Version/4.0", "") } catch (e: Exception) { MOBILE_UA } }', 1)
+
+          s1 = 'private fun applyIdentity(w: WebView) {'
+          s2 = 'private fun applyWeb(w: WebView) {'
+          assert s1 in s and s2 in s and s.index(s1) < s.index(s2)
+          new_id = r'''private fun applyIdentity(w: WebView) {
+            try {
+             if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+              WebSettingsCompat.setRequestedWithHeaderOriginAllowList(w.settings, emptySet())
+             }
+            } catch (_: Throwable) { }
+            try {
+             if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+              val base = pristineUaMeta ?: WebSettingsCompat.getUserAgentMetadata(w.settings).also { pristineUaMeta = it }
+              val brands = base.brandVersionList.map { b ->
+               if (b.brand.equals("Android WebView", ignoreCase = true)) {
+                UserAgentMetadata.BrandVersion.Builder(b).setBrand("Google Chrome").build()
+               } else b
+              }.toMutableList()
+              if (brands.none { it.brand == "Google Chrome" }) {
+               val cr = brands.firstOrNull { it.brand == "Chromium" }
+               brands.add(UserAgentMetadata.BrandVersion.Builder().setBrand("Google Chrome").setMajorVersion(cr?.majorVersion ?: chromeMajor).setFullVersion(cr?.fullVersion ?: chromeFull).build())
+              }
+              val ub = UserAgentMetadata.Builder(base).setBrandVersionList(brands).setMobile(!desktop)
+              if (desktop) {
+               ub.setPlatform("Linux").setPlatformVersion("").setArchitecture("x86").setBitness(64).setModel("")
+              }
+              WebSettingsCompat.setUserAgentMetadata(w.settings, ub.build())
+             }
+            } catch (_: Throwable) { }
+           }
+           '''
+          s = s[:s.index(s1)] + new_id + s[s.index(s2):]
+
+          a6 = 'private fun applyWeb(w: WebView) { val s = w.settings; s.javaScriptEnabled = true; s.domStorageEnabled = true;'
+          assert s.count(a6) == 1
+          s = s.replace(a6, 'private fun applyWeb(w: WebView) { val s = w.settings; s.javaScriptEnabled = true; s.domStorageEnabled = true; s.databaseEnabled = true; s.setSupportMultipleWindows(true); s.javaScriptCanOpenWindowsAutomatically = true;', 1)
+
+          a7 = 'val pf = pname; applyWeb(w); try { cookiesFor(pf).setAcceptThirdPartyCookies(w, true) } catch (e: Exception) { };'
+          assert s.count(a7) == 1
+          s = s.replace(a7, 'val pf = pname; applyWeb(w); try { val cm = cookiesFor(pf); cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(w, true) } catch (e: Exception) { };', 1)
+
+          a8 = 'override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean { val u = request?.url?.toString() ?: return false; if (isAudioUrl(u)) { val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""; startDirectNamed(u, th, view?.url ?: u, pf, "", true, view?.settings?.userAgentString ?: currentWebUa()); return true }; return false }'
+          assert s.count(a8) == 1
+          s = s.replace(a8, 'override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean { val u = request?.url?.toString() ?: return false; if (isAudioUrl(u)) { val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""; startDirectNamed(u, th, view?.url ?: u, pf, "", true, view?.settings?.userAgentString ?: currentWebUa()); return true }; return handleSpecialScheme(view, u) }', 1)
+
+          a9 = 'override fun onPageFinished(view: WebView?, url: String?) { forceDesktopViewport(view); injectSiteHelper(view) }'
+          assert s.count(a9) == 1
+          s = s.replace(a9, 'override fun onPageFinished(view: WebView?, url: String?) { forceDesktopViewport(view); injectSiteHelper(view); if (isGoogleAuthUrl(url) || (url ?: "").contains("google.com") || (url ?: "").contains("youtube.com")) try { cookiesFor(pf).flush() } catch (_: Exception) { } }', 1)
+
+          a10 = 'w.webChromeClient = object : WebChromeClient() {'
+          assert s.count(a10) == 1
+          s = s.replace(a10, a10 + r'''
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+             val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+             val pop = DeskWebView(this@MainActivity)
+             if (pf.isNotEmpty() && multiProfile) try { WebViewCompat.setProfile(pop, pf) } catch (_: Exception) { }
+             applyWeb(pop)
+             try { val cm = cookiesFor(pf); cm.setAcceptCookie(true); cm.setAcceptThirdPartyCookies(pop, true) } catch (_: Exception) { }
+             val popTitle = TextView(this@MainActivity).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); text = "Sign in"; textSize = 14f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setTextColor(col.text) }
+             val openTabBtn = TextView(this@MainActivity).apply { text = "\u2197"; textSize = 16f; setTextColor(col.text); setPadding(dp(10), dp(4), dp(10), dp(4)) }
+             val closePopBtn = TextView(this@MainActivity).apply { text = "\u2715"; textSize = 16f; setTextColor(col.sec); setPadding(dp(10), dp(4), dp(6), dp(4)) }
+             val hdr = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(col.card); setPadding(dp(12), dp(6), dp(6), dp(6)); addView(popTitle); addView(openTabBtn); addView(closePopBtn) }
+             val popBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(col.bg); addView(hdr); addView(pop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.72f).toInt())) }
+             var popDlg: AlertDialog? = null; val popClosed = AtomicBoolean(false)
+             fun dismissPop() {
+              if (!popClosed.compareAndSet(false, true)) return
+              try { cookiesFor(pf).flush() } catch (_: Exception) { }
+              try { pop.stopLoading(); pop.destroy() } catch (_: Exception) { }
+              try { if (popDlg?.isShowing == true) popDlg?.dismiss() } catch (_: Exception) { }
+             }
+             closePopBtn.setOnClickListener { dismissPop() }
+             openTabBtn.setOnClickListener { val u = pop.url; dismissPop(); if (!u.isNullOrEmpty() && u.startsWith("http")) { newTab(pf); showTab(tabs.size - 1); openDirect(u) } }
+             pop.webViewClient = object : WebViewClient() {
+              override fun shouldOverrideUrlLoading(v2: WebView?, req: WebResourceRequest?): Boolean = handleSpecialScheme(v2, req?.url?.toString() ?: return false)
+              override fun onPageFinished(v2: WebView?, u: String?) { popTitle.text = v2?.title?.takeIf { it.isNotBlank() } ?: (Uri.parse(u ?: "").host ?: "Sign in"); if (isGoogleAuthUrl(u)) try { cookiesFor(pf).flush() } catch (_: Exception) { } }
+             }
+             pop.webChromeClient = object : WebChromeClient() {
+              override fun onCloseWindow(window: WebView?) { dismissPop() }
+              override fun onShowFileChooser(wv: WebView?, cb: ValueCallback<Array<Uri>>?, params: WebChromeClient.FileChooserParams?): Boolean {
+               fileCb?.onReceiveValue(null); fileCb = cb
+               return try { startActivityForResult(params?.createIntent(), REQ_FILE); true } catch (_: Exception) { fileCb = null; false }
+              }
+             }
+             popDlg = dlg().setView(popBox).setOnDismissListener { dismissPop() }.create()
+             popDlg.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+             popDlg.show()
+             transport.webView = pop
+             resultMsg.sendToTarget()
+             return true
+            }''', 1)
+
+          a11 = 'private fun forceDesktopViewport(w: WebView?) { if (!desktop || w == null) return;'
+          assert s.count(a11) == 1
+          s = s.replace(a11, 'private fun forceDesktopViewport(w: WebView?) { if (!desktop || w == null || isGoogleAuthUrl(w.url)) return;', 1)
+
+          open(p, 'w', encoding='utf-8').write(s)
+          PY
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon -PvCode=$((100 + GITHUB_RUN_NUMBER))
 
