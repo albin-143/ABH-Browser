@@ -791,6 +791,7 @@ jobs:
            var sawLogin = false; var askedSave = false; var entry = ""; var mode = -1; var lastSite = ""; var home = true; var thumb: Bitmap? = null
            var url = ""; var title = ""; var progress = 0; var canGoBack = false; var canGoForward = false
            var port: WebExtension.Port? = null; var sessionState: GeckoSession.SessionState? = null
+           var dead = false; var revivedAt = 0L
           }
           class DlItem(var title: String, @Volatile var state: Int, @Volatile var progress: Int, var uri: String?, var mime: String?, @Volatile var msg: String) {
            var name = ""; var id = nextDlId(); var kind = 0; var link = ""; var page = ""; var audio = false; var fmt = ""; var ua: String? = null
@@ -933,7 +934,7 @@ jobs:
             urlBox.setOnEditorActionListener(goAction); homeSearch.setOnEditorActionListener(goAction)
             click(R.id.qGoogle) { open("https://www.google.com") }; click(R.id.qYouTube) { open("https://m.youtube.com") }
             click(R.id.qWiki) { open("https://www.wikipedia.org") }; click(R.id.qGit) { open("https://github.com") }
-            click(R.id.reload) { if (!tabs[cur].home) tabs[cur].session.reload() }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
+            click(R.id.reload) { if (!tabs[cur].home) { if (tabs[cur].dead) showTab(cur) else tabs[cur].session.reload() } }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
             click(R.id.tabActive) { dlTab = 0; refreshDl() }; click(R.id.tabDone) { dlTab = 1; refreshDl() }
             click(R.id.dlBack) { hidePages() }; click(R.id.dlRetryAll) { retryAllFailed() }; click(R.id.dlClear) { clearDownloadsTab() }
             click(R.id.setBack) { hidePages() }; click(R.id.tabsBack) { hidePages() }
@@ -1033,6 +1034,7 @@ jobs:
            override fun onDestroy() {
             activeBatchCancel?.set(true)
             geckoView.releaseSession()
+            tabs.forEach { try { it.session.close() } catch (e: Exception) { } }
             if (items.none { it.state == 0 || it.state == 1 } && scanCount.get() == 0) {
              mainHandler.removeCallbacks(ticker)
              try { stopService(Intent(this, DlService::class.java)) } catch (e: Exception) { }
@@ -1181,6 +1183,8 @@ jobs:
             }
             s.contentDelegate = object : GeckoSession.ContentDelegate {
              override fun onTitleChange(session: GeckoSession, title: String?) { tab.title = title ?: "" }
+             override fun onCrash(session: GeckoSession) { tabDied(tab) }
+             override fun onKill(session: GeckoSession) { tabDied(tab) }
              override fun onCloseRequest(session: GeckoSession) {
               val idx = tabs.indexOf(tab)
               if (idx >= 0) closeTab(idx)
@@ -1345,12 +1349,24 @@ jobs:
             if (geckoView.width <= 0 || geckoView.height <= 0) return
             try { geckoView.capturePixels().accept({ bmp -> if (bmp != null) t.thumb = bmp }, { }) } catch (e: Exception) { }
            }
+           private fun tabDied(tab: Tab) {
+            tab.dead = true; tab.port = null
+            val i = tabs.indexOf(tab)
+            if (i >= 0 && i == cur && System.currentTimeMillis() - tab.revivedAt > 10000) showTab(i)
+           }
+           private fun reviveTab(t: Tab) {
+            t.dead = false; t.revivedAt = System.currentTimeMillis()
+            geckoView.releaseSession()
+            if (!t.session.isOpen) t.session.open(gRuntime!!)
+            geckoView.setSession(t.session)
+            if (t.url.startsWith("http")) t.session.loadUri(t.url)
+           }
            private fun showTab(i: Int, openIfClosed: Boolean = true) {
             if (cur != i && cur in tabs.indices) captureThumb(tabs[cur])
             cur = i
             val t = tabs[i]
             if (openIfClosed && !t.session.isOpen) t.session.open(gRuntime!!)
-            geckoView.setSession(t.session)
+            if (t.dead) reviveTab(t) else geckoView.setSession(t.session)
             syncTabMode(t)
             refresh()
            }
@@ -1380,7 +1396,7 @@ jobs:
             val t = tabs[cur]
             if (t.entry.isEmpty()) t.entry = siteKey(Uri.parse(url).host ?: "")
             t.home = false; t.url = url
-            t.session.loadUri(url)
+            if (t.dead) reviveTab(t) else t.session.loadUri(url)
             refresh(); urlBox.setText(url)
            }
            private fun showTabs() { captureThumb(tabs.getOrNull(cur)); tabsGrid.numColumns = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2; findViewById<TextView>(R.id.tabsTitle).text = "Tabs (${tabs.size})"; tabsAdapter.notifyDataSetChanged(); showPage(tabsPage) }
@@ -2094,7 +2110,9 @@ jobs:
               val url = o.optString("url"); t.url = url
               val sf = File(filesDir, "tabs/t$i.state")
               var restored = false
-              if (sf.exists()) try {
+              val host = Uri.parse(url).host ?: ""
+              val freshLoad = host == "gmail.com" || host == "mail.google.com" || host == "accounts.google.com"
+              if (!freshLoad && sf.exists()) try {
                val st = GeckoSession.SessionState.fromString(sf.readText(Charsets.UTF_8))
                if (st != null) { t.session.restoreState(st); restored = true }
               } catch (e: Exception) { }
