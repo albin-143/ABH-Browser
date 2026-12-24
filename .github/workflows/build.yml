@@ -1155,12 +1155,12 @@ jobs:
              }
              override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
               captureThumb(tabs.getOrNull(cur))
-              val nt = newTab(tab.profile)
+              val nt = newTab(tab.profile, false)
               nt.home = false
               nt.url = uri
-              showTab(tabs.indexOf(nt))
+              showTab(tabs.indexOf(nt), false)
               return GeckoResult.fromValue(nt.session)
-             }
+          }
             }
             s.progressDelegate = object : GeckoSession.ProgressDelegate {
              override fun onPageStart(session: GeckoSession, url: String) {
@@ -1320,7 +1320,19 @@ jobs:
             }
            }
 
-           private fun newTab(profile: String? = null): Tab {
+           private fun newTab(profile: String? = null, openNow: Boolean = true): Tab {
+            val pf = profile ?: "main"
+            val sb = GeckoSessionSettings.Builder()
+            sb.userAgentMode(if (desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            sb.viewportMode(if (desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+            if (pf.isNotEmpty()) sb.contextId(pf)
+            val s = GeckoSession(sb.build())
+            val tab = Tab(s, pf)
+            attachSessionDelegates(tab)
+            if (openNow) s.open(gRuntime!!)
+            tabs.add(tab)
+            return tab
+           }
             val pf = profile ?: "main"
             val sb = GeckoSessionSettings.Builder()
             sb.userAgentMode(if (desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
@@ -1345,11 +1357,11 @@ jobs:
             if (geckoView.width <= 0 || geckoView.height <= 0) return
             try { geckoView.capturePixels().accept({ bmp -> if (bmp != null) t.thumb = bmp }, { }) } catch (e: Exception) { }
            }
-           private fun showTab(i: Int) {
+           private fun showTab(i: Int, openIfClosed: Boolean = true) {
             if (cur != i && cur in tabs.indices) captureThumb(tabs[cur])
             cur = i
             val t = tabs[i]
-            if (!t.session.isOpen) t.session.open(gRuntime!!)
+            if (openIfClosed && !t.session.isOpen) t.session.open(gRuntime!!)
             geckoView.setSession(t.session)
             syncTabMode(t)
             refresh()
