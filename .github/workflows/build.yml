@@ -430,6 +430,24 @@ jobs:
               } catch (x) {}
             }, true);
 
+            var ytTimer = 0, ytX = 0, ytY = 0;
+            function ytCancel() { clearTimeout(ytTimer); ytTimer = 0; }
+            document.addEventListener("touchstart", function (e) {
+              ytCancel();
+              if (location.hostname.indexOf("youtube.com") < 0 || e.touches.length !== 1) return;
+              var t = e.target;
+              if (!t || !t.closest || !t.closest("#movie_player, .html5-video-player, video")) return;
+              if (t.closest("button, a, .ytp-chrome-bottom")) return;
+              ytX = e.touches[0].clientX; ytY = e.touches[0].clientY;
+              ytTimer = setTimeout(function () { ytTimer = 0; sendEvt("onYtHold"); }, 500);
+            }, true);
+            document.addEventListener("touchmove", function (e) {
+              var p = e.touches[0];
+              if (Math.abs(p.clientX - ytX) > 15 || Math.abs(p.clientY - ytY) > 15) ytCancel();
+            }, true);
+            document.addEventListener("touchend", ytCancel, true);
+            document.addEventListener("touchcancel", ytCancel, true);
+
             document.addEventListener("click", function (e) {
               var t = e.target;
               if (!t || !t.closest) return;
@@ -999,6 +1017,7 @@ jobs:
                 }
                 "onPickGithubWebFolder" -> startFolderPick(0)
                 "setTitleHit" -> { titleHit = o.optBoolean("b", false); titleHitTime = System.currentTimeMillis() }
+                "onYtHold" -> ytHold(tab)
                 "setMediaHit" -> { mediaKind = o.optInt("kind", 0); mediaHref = o.optString("href", ""); mediaTime = System.currentTimeMillis() }
                }
               }
@@ -1215,6 +1234,7 @@ jobs:
               val plId = if (ex.startsWith("http") && isYt(ex)) ytListId(ex) else ""
               val pageUrl = tab.url
               val webUa = currentWebUa()
+              if (element.type == GeckoSession.ContentDelegate.ContextElement.TYPE_VIDEO && linkUri.isEmpty() && ytId(pageUrl).isNotEmpty()) { ytHold(tab); return }
               if (plId.isNotEmpty()) {
                if (ytId(ex).isEmpty()) longPressPlaylist(ex) else askVideoOrPlaylist(ex)
                return
@@ -2289,6 +2309,13 @@ jobs:
              val cand = list.filter { isMediaUrl(it.url) }
              if (cand.isEmpty()) notFound() else showSniffed(cand, url, title, currentWebUa(), t.profile)
             }
+           }
+           private var lastYtHold = 0L
+           private fun ytHold(tab: Tab) {
+            if (tabs.getOrNull(cur) !== tab || ytId(tab.url).isEmpty()) return
+            val now = System.currentTimeMillis(); if (now - lastYtHold < 3000) return
+            lastYtHold = now
+            longPressVideo(tab.url, tab.title.ifEmpty { "Video" })
            }
            private fun longPressVideo(url: String, title: String = "Video", fallback: (() -> Unit)? = null) {
             if (!ready) { toast("Downloader is starting, try again in a moment"); return }
