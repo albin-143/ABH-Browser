@@ -1271,6 +1271,9 @@ jobs:
              }
             }
             s.promptDelegate = object : GeckoSession.PromptDelegate {
+             override fun onBeforeUnloadPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.BeforeUnloadPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+              return GeckoResult.fromValue(prompt.confirm(AllowOrDeny.ALLOW))
+             }
              override fun onAlertPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.AlertPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
               val r = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
               dlg().setTitle(prompt.title ?: "").setMessage(prompt.message ?: "").setPositiveButton("OK") { _, _ -> r.complete(prompt.dismiss()) }.setOnCancelListener { r.complete(prompt.dismiss()) }.show()
@@ -1491,7 +1494,10 @@ jobs:
              if (cur == pos) cur = -1
              showTab(next)
             } else {
-             tabs[0].home = true; tabs[0].thumb = null; refresh(); hidePages(); return
+             geckoView.releaseSession()
+             val old = tabs.removeAt(0)
+             try { old.session.close() } catch (e: Exception) { }
+             newTab(old.profile); cur = -1; showTab(0); hidePages(); return
             }
             findViewById<TextView>(R.id.tabsTitle).text = "Tabs (${tabs.size})"; tabsAdapter.notifyDataSetChanged()
            }
