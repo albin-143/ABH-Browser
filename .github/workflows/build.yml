@@ -1228,7 +1228,7 @@ jobs:
                return
               }
               sendTabCmd(tab, "getInfo") { raw ->
-               var linkText = element.linkText ?: element.title ?: element.altText ?: ""
+               var linkText = element.textContent ?: element.title ?: element.altText ?: ""
                var jsUrl = ""; var jsImg = ""; val pageLinks = HashSet<String>()
                try {
                 if (raw.isNotEmpty()) {
