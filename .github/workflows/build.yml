@@ -1153,11 +1153,11 @@ jobs:
             tabs[cur].mode = curMode(); updateSettingsUi(); toast(if (desktop) "Desktop mode ON" else "Desktop mode OFF")
            }
 
-           private fun popupAllowed(from: String, to: String): Boolean {
+           private fun wantsNewTab(from: String, to: String): Boolean {
             val src = siteKey(Uri.parse(from).host ?: ""); val dst = Uri.parse(to).host ?: ""
             if (src in setOf("google.com", "youtube.com", "github.com", "wikipedia.org", "facebook.com", "instagram.com", "whatsapp.com")) return true
             if (dst == "accounts.google.com" || dst == "appleid.apple.com" || dst == "github.com") return true
-            return dst.isNotEmpty() && siteKey(dst) == src
+            return false
            }
 
            private fun attachSessionDelegates(tab: Tab) {
@@ -1182,7 +1182,10 @@ jobs:
               return GeckoResult.allow()
              }
              override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-              if (!popupAllowed(tab.url, uri)) { toast("Pop-up blocked"); return GeckoResult.fromValue<GeckoSession>(null) }
+              if (!wantsNewTab(tab.url, uri)) {
+               if (uri.startsWith("http")) mainHandler.post { session.loadUri(uri) }
+               return GeckoResult.fromValue<GeckoSession>(null)
+              }
               captureThumb(tabs.getOrNull(cur))
               val nt = newTab(tab.profile, false)
               nt.home = false
