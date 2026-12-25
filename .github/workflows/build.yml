@@ -811,6 +811,7 @@ jobs:
            var url = ""; var title = ""; var progress = 0; var canGoBack = false; var canGoForward = false
            var port: WebExtension.Port? = null; var sessionState: GeckoSession.SessionState? = null
            var dead = false; var revivedAt = 0L
+           var pending = false; var pendingState: GeckoSession.SessionState? = null; var blank = false
            var popup = false; var hadPage = false; var opener: Tab? = null
            @Volatile var tapUrl = ""; @Volatile var tapAt = 0L
           }
@@ -1185,8 +1186,12 @@ jobs:
             s.navigationDelegate = object : GeckoSession.NavigationDelegate {
              override fun onLocationChange(session: GeckoSession, url: String?, perms: List<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
               val u = url ?: ""
+              tab.blank = u == "about:blank"
+              if (tab.blank && !tab.popup && tab.url.startsWith("http")) return
+              val firstPopupPage = tab.popup && !tab.hadPage && u.startsWith("http")
               tab.url = u
               if (u.startsWith("http")) { tab.hadPage = true; loginWatch(tab, u) }
+              if (firstPopupPage) mainHandler.post { if (tab in tabs) showTab(tabs.indexOf(tab)) }
               if (tabs.getOrNull(cur) === tab && !tab.home) urlBox.setText(u)
              }
              override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { tab.canGoBack = canGoBack }
@@ -1221,7 +1226,7 @@ jobs:
               nt.home = false
               nt.url = uri
               nt.popup = true; nt.opener = tab
-              showTab(tabs.indexOf(nt), false)
+              mainHandler.postDelayed({ if (nt in tabs && !nt.hadPage) { nt.hadPage = true; showTab(tabs.indexOf(nt)) } }, 10000)
               return GeckoResult.fromValue(nt.session)
           }
             }
@@ -1418,21 +1423,28 @@ jobs:
            private fun tabDied(tab: Tab) {
             tab.dead = true; tab.port = null
             val i = tabs.indexOf(tab)
-            if (i >= 0 && i == cur && System.currentTimeMillis() - tab.revivedAt > 10000) showTab(i)
+            if (i >= 0 && i == cur && inFront && System.currentTimeMillis() - tab.revivedAt > 10000) showTab(i)
            }
            private fun reviveTab(t: Tab) {
-            t.dead = false; t.revivedAt = System.currentTimeMillis()
+            t.dead = false; t.pending = false; t.pendingState = null; t.revivedAt = System.currentTimeMillis()
             geckoView.releaseSession()
             if (!t.session.isOpen) t.session.open(gRuntime!!)
             geckoView.setSession(t.session)
             if (t.url.startsWith("http")) t.session.loadUri(t.url)
+           }
+           private fun loadIfNeeded(t: Tab) {
+            if (t.pending) {
+             t.pending = false
+             val st = t.pendingState; t.pendingState = null
+             if (st != null) t.session.restoreState(st) else if (t.url.isNotEmpty()) t.session.loadUri(t.url)
+            } else if (t.blank && !t.home && t.url.startsWith("http")) t.session.loadUri(t.url)
            }
            private fun showTab(i: Int, openIfClosed: Boolean = true) {
             if (cur != i && cur in tabs.indices) captureThumb(tabs[cur])
             cur = i
             val t = tabs[i]
             if (openIfClosed && !t.session.isOpen) t.session.open(gRuntime!!)
-            if (t.dead) reviveTab(t) else geckoView.setSession(t.session)
+            if (t.dead) reviveTab(t) else { geckoView.setSession(t.session); if (openIfClosed) loadIfNeeded(t) }
             syncTabMode(t)
             refresh()
            }
@@ -1462,7 +1474,7 @@ jobs:
             val t = tabs[cur]
             if (t.entry.isEmpty()) t.entry = siteKey(Uri.parse(url).host ?: "")
             t.home = false; t.url = url
-            if (t.dead) reviveTab(t) else t.session.loadUri(url)
+            t.pending = false; t.pendingState = null; if (t.dead) reviveTab(t) else t.session.loadUri(url)
             refresh(); urlBox.setText(url)
            }
            private fun showTabs() { captureThumb(tabs.getOrNull(cur)); tabsGrid.numColumns = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2; findViewById<TextView>(R.id.tabsTitle).text = "Tabs (${tabs.size})"; tabsAdapter.notifyDataSetChanged(); showPage(tabsPage) }
@@ -2243,7 +2255,9 @@ jobs:
              lastNotifText = text
             } else if (svcOn) { try { stopService(Intent(this, DlService::class.java)) } catch (e: Exception) { }; svcOn = false; lastNotifText = "" }
            }
-           override fun onResume() { super.onResume(); updateSettingsUi() }
+           private var inFront = false
+           override fun onResume() { super.onResume(); inFront = true; updateSettingsUi(); if (tabs.getOrNull(cur)?.dead == true) showTab(cur) }
+           override fun onPause() { inFront = false; super.onPause() }
            override fun onStop() { super.onStop(); captureThumb(tabs.getOrNull(cur)); saveTabs(); saveItemsAsync() }
 
            private fun saveTabs() {
@@ -2273,9 +2287,9 @@ jobs:
               val freshLoad = host == "gmail.com" || host == "mail.google.com" || host == "accounts.google.com"
               if (!freshLoad && sf.exists()) try {
                val st = GeckoSession.SessionState.fromString(sf.readText(Charsets.UTF_8))
-               if (st != null) { t.session.restoreState(st); restored = true }
+               if (st != null) { t.pendingState = st; t.sessionState = st; restored = true }
               } catch (e: Exception) { }
-              if (!restored && url.isNotEmpty()) t.session.loadUri(url)
+              t.pending = restored || url.isNotEmpty()
              }
             } catch (e: Exception) { }
             if (tabs.isEmpty()) newTab(); showTab(prefs.getInt("cur", 0).coerceIn(0, tabs.size - 1))
