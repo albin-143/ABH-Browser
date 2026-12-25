@@ -811,6 +811,7 @@ jobs:
            var url = ""; var title = ""; var progress = 0; var canGoBack = false; var canGoForward = false
            var port: WebExtension.Port? = null; var sessionState: GeckoSession.SessionState? = null
            var dead = false; var revivedAt = 0L
+           var popup = false; var hadPage = false; var opener: Tab? = null
            @Volatile var tapUrl = ""; @Volatile var tapAt = 0L
           }
           class DlItem(var title: String, @Volatile var state: Int, @Volatile var progress: Int, var uri: String?, var mime: String?, @Volatile var msg: String) {
@@ -1164,6 +1165,18 @@ jobs:
             return false
            }
 
+           private fun closeDownloadTab(tab: Tab) {
+            if (!tab.popup || tab.hadPage) return
+            mainHandler.post {
+             val i = tabs.indexOf(tab)
+             if (i < 0 || tabs.size < 2) return@post
+             val wasCur = i == cur
+             closeTab(i)
+             val o = tabs.indexOf(tab.opener)
+             if (wasCur && o >= 0) showTab(o)
+            }
+           }
+
            private fun attachSessionDelegates(tab: Tab) {
             val s = tab.session
             gExt?.let { s.webExtensionController.setMessageDelegate(it, makeContentMsgDelegate(tab), "abh") }
@@ -1171,7 +1184,7 @@ jobs:
              override fun onLocationChange(session: GeckoSession, url: String?, perms: List<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
               val u = url ?: ""
               tab.url = u
-              if (u.startsWith("http")) loginWatch(tab, u)
+              if (u.startsWith("http")) { tab.hadPage = true; loginWatch(tab, u) }
               if (tabs.getOrNull(cur) === tab && !tab.home) urlBox.setText(u)
              }
              override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { tab.canGoBack = canGoBack }
@@ -1181,6 +1194,7 @@ jobs:
               if (isAudioUrl(u)) {
                val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""
                startDirectNamed(u, th, tab.url.ifEmpty { u }, tab.profile, "", true, currentWebUa())
+               closeDownloadTab(tab)
                return GeckoResult.deny()
               }
               val tapped = tappedLink(tab)
@@ -1204,6 +1218,7 @@ jobs:
               val nt = newTab(tab.profile, false)
               nt.home = false
               nt.url = uri
+              nt.popup = true; nt.opener = tab
               showTab(tabs.indexOf(nt), false)
               return GeckoResult.fromValue(nt.session)
           }
@@ -1246,6 +1261,7 @@ jobs:
               val cd = response.headers["Content-Disposition"]
               val ct = response.headers["Content-Type"]
               startExternalDownload(response, cd, ct, tab.url.ifEmpty { response.uri }, tab.profile)
+              closeDownloadTab(tab)
              }
              override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
               val linkUri = element.linkUri ?: ""
