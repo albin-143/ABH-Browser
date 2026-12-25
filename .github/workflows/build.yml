@@ -2513,13 +2513,35 @@ jobs:
              runOnUiThread { onDone(list) }
             }.start()
            }
+           private fun sniffHidden(url: String, profile: String, onDone: (List<FoundLink>) -> Unit) {
+            val tmp = newTab(profile); tabs.remove(tmp); tmp.home = false
+            tmp.session.permissionDelegate = null
+            tmp.session.loadUri(url)
+            val started = System.currentTimeMillis()
+            fun finish(list: List<FoundLink>) { try { tmp.session.close() } catch (e: Exception) { }; onDone(list) }
+            fun read() {
+             sendTabCmd(tmp, "getSniff") { raw ->
+              val list = ArrayList<FoundLink>(); val seen = HashSet<String>()
+              try { if (raw.isNotEmpty()) { val arr = JSONArray(raw); for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val u = o.optString("u"); val r = o.optString("r"); if (r.startsWith("http")) mediaRef[u] = r; if (isMediaUrl(u) && seen.add(u)) list.add(FoundLink(u, o.optString("l"))) } } } catch (e: Exception) { }
+              if (list.isEmpty() && System.currentTimeMillis() - started < 15000) mainHandler.postDelayed({ read() }, 1500) else finish(list)
+             }
+            }
+            fun waitLoad() {
+             val late = System.currentTimeMillis() - started > 12000
+             if ((tmp.hadPage && tmp.progress == 100) || late) mainHandler.postDelayed({ read() }, 1500) else mainHandler.postDelayed({ waitLoad() }, 500)
+            }
+            waitLoad()
+           }
            private fun trySniffThen(url: String, title: String, notFound: () -> Unit) {
             val t = tabs.getOrNull(cur)
             if (isYt(url)) { notFound(); return }
             if (t == null || t.home || normUrl(t.url) != normUrl(url)) {
              toast("Looking for the video on that page...")
-             sniffViaGecko(url) { l -> if (l.isEmpty()) notFound() else showSniffed(l, url, title, currentWebUa(), t?.profile ?: "main") }
-             return
+                       sniffHidden(url, t?.profile ?: "main") { found ->
+                        if (found.isNotEmpty()) showSniffed(found, url, title, currentWebUa(), t?.profile ?: "main")
+                        else sniffViaGecko(url) { l -> if (l.isEmpty()) notFound() else showSniffed(l, url, title, currentWebUa(), t?.profile ?: "main") }
+                       }
+                        return
             }
             sendTabCmd(t, "getSniff") { raw ->
              val list = ArrayList<FoundLink>(); val seen = HashSet<String>()
