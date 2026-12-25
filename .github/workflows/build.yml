@@ -1884,7 +1884,7 @@ jobs:
             val body = doc.body()?.clone() ?: return ""
             body.select("script, style, noscript, select, nav, header, footer").remove()
             body.select("br, p, div, li, tr, h1, h2, h3, h4").forEach { it.after("\n") }
-            return body.wholeText().replace(Regex("[ \t]+"), " ").replace(Regex("\n\s*\n+"), "\n\n").trim()
+            return body.wholeText().replace(Regex("[ \t]+"), " ").replace(Regex("\\n\\s*\\n+"), "\n\n").trim()
            }
            private fun isTextPage(doc: Document): Boolean {
             if (nextChapterUrl(doc).isNotEmpty()) return true
