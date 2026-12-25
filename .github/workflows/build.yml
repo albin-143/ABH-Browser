@@ -829,6 +829,7 @@ jobs:
           class DlHolder(val title: TextView, val sub: TextView, val pb: ProgressBar, val btnAct: TextView, val btnOpen: TextView, val btnDel: TextView)
           val SIZE_RE = Regex("([0-9.]+)%\\s+of\\s+~?\\s*([0-9.]+\\s*[KMGT]?i?B)")
           val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "wav", "aac", "ogg", "opus")
+          val DOC_VIDEO_EXTS = setOf("pdf", "mp4", "mkv", "webm", "avi", "mov", "3gp")
           val SKIP_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "svg", "css", "js", "ico", "xml", "pdf", "zip", "rar", "7z", "apk", "exe", "txt")
           val SKIP_WORDS = setOf("home", "chat", "forum", "login", "sign in", "signin", "register", "signup", "search", "contact", "about", "privacy", "terms", "dmca", "policy", "faq", "help", "next", "prev", "previous", "back", "top", "more", "share", "rss", "feed", "menu", "categories")
           val JUNK_TITLE_WORDS = setOf("play", "dl", "download", "save", "add", "mp3", "song", "track", "audio", "listen")
@@ -936,6 +937,7 @@ jobs:
 
             var touchLastY = 0f; var scrollAcc = 0f
             geckoView.setOnTouchListener { _, ev ->
+             textHoldTouch(ev)
              if (ev.pointerCount > 1) { scrollAcc = 0f; return@setOnTouchListener false }
              when (ev.actionMasked) {
               MotionEvent.ACTION_DOWN -> { touchLastY = ev.rawY; scrollAcc = 0f }
@@ -1619,6 +1621,55 @@ jobs:
              runOnUiThread { startDirect(fin, ua, null, ctype.ifEmpty { "image/jpeg" }, page, profile) }
             }.start()
            }
+           private var textHold: Runnable? = null; private var holdX = 0f; private var holdY = 0f
+           private fun cancelTextHold() { textHold?.let { mainHandler.removeCallbacks(it) }; textHold = null }
+           private fun isTextFileUrl(u: String): Boolean {
+            if (!u.startsWith("http")) return false
+            val host = Uri.parse(u).host ?: ""; val ext = urlExt(u)
+            val textExt = ext in setOf("yml", "yaml", "txt", "md", "json", "kt", "kts", "java", "py", "gradle", "sh", "xml", "log", "csv", "ini")
+            return if (host == "raw.githubusercontent.com") textExt || ext.isEmpty() else textExt && host != "github.com"
+           }
+           private fun textHoldTouch(ev: MotionEvent) {
+            when (ev.actionMasked) {
+             MotionEvent.ACTION_DOWN -> {
+              cancelTextHold(); holdX = ev.x; holdY = ev.y
+              val t = tabs.getOrNull(cur) ?: return
+              if (t.home || !isTextFileUrl(t.url)) return
+              val r = Runnable { if (tabs.getOrNull(cur) === t) showRawTextMenu(t, t.url) }
+              textHold = r; mainHandler.postDelayed(r, 600)
+             }
+             MotionEvent.ACTION_MOVE -> if (abs(ev.x - holdX) > dp(12) || abs(ev.y - holdY) > dp(12)) cancelTextHold()
+             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelTextHold()
+            }
+           }
+           private fun showRawTextMenu(t: Tab, url: String) {
+            val seg = Uri.parse(url).lastPathSegment ?: "page.txt"
+            val labels = arrayOf("Download this file (" + seg.take(30) + ")", "Download text", "Select text (copy / select all / share)", "Share page")
+            dlg().setTitle(url.removePrefix("https://").take(60)).setItems(labels) { _, i ->
+             when (i) {
+              0 -> startDirect(url, currentWebUa(), null, null, url, t.profile)
+              1 -> withRawText(t, url) { text -> Thread { val r = saveTextToDownloads(sanitizeName(seg).take(80), text); runOnUiThread { toast(if (r != null) "Saved: " + r else "Could not save the text file") } }.start() }
+              2 -> withRawText(t, url) { text -> showSelectableText(seg, text) }
+              3 -> shareUrl(url)
+             }
+            }.setNegativeButton("Cancel", null).show()
+           }
+           private fun withRawText(t: Tab, url: String, use: (String) -> Unit) {
+            val ua = currentWebUa(); val profile = t.profile
+            Thread {
+             val text = try { val c = openFollow(url, ua, 0L, profile, url); val s = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }; c.disconnect(); s } catch (e: Exception) { null }
+             runOnUiThread { if (text == null) toast("Could not read this file") else use(text) }
+            }.start()
+           }
+           private fun showSelectableText(title: String, text: String) {
+            val limit = 200000
+            val tv = TextView(this).apply { this.text = text.take(limit); textSize = 11f; typeface = Typeface.MONOSPACE; setTextColor(col.text); setTextIsSelectable(true); setPadding(dp(16), dp(8), dp(16), dp(8)) }
+            val sv = android.widget.ScrollView(this).apply { addView(tv) }
+            dlg().setTitle(title).setView(sv).setPositiveButton("Copy all") { _, _ ->
+             (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("text", text.take(limit)))
+             toast(if (text.length > limit) "Copied the first part (file is very large)" else "Copied to clipboard")
+            }.setNegativeButton("Close", null).show()
+           }
            private fun showTextMenu(t: Tab, pageUrl: String) {
             val seg = Uri.parse(pageUrl).lastPathSegment ?: ""
             val fileLike = pageUrl.startsWith("http") && seg.contains('.') && seg.substringAfterLast('.').length in 1..5
@@ -1684,7 +1735,7 @@ jobs:
               val res = analyzePage(doc, finalUrl, ignore)
               runOnUiThread {
                if (cancelled.get() || !wait.isShowing) return@runOnUiThread; wait.dismiss()
-               if (res.audios.isEmpty() && res.folders.isEmpty()) toast("No MP3 files or subfolders found in $cleanName")
+               if (res.audios.isEmpty() && res.folders.isEmpty()) toast("No files or subfolders found in $cleanName")
                else showWebBrowser(cleanName, finalUrl, res, ignore, webUa, profile)
               }
              } catch (e: Exception) { runOnUiThread { if (wait.isShowing) wait.dismiss(); if (!cancelled.get()) toast("Could not scan folder: ${e.message}") } }
@@ -1788,12 +1839,19 @@ jobs:
             val folders = mutableListOf<FoundLink>(); val seenFolders = HashSet<String>(); val hasAudios = audios.isNotEmpty()
             for (a in doc.select("a[href]")) {
              if (a.closest("header, nav, footer") != null) continue; val h = a.absUrl("href").substringBefore('#').trim()
-             if (!h.startsWith("http") || !sameHost(h, baseUrl)) continue; val ext = urlExt(h); if (ext in AUDIO_EXTS || ext in SKIP_EXTS || isParentUrl(h, baseUrl)) continue
+             if (!h.startsWith("http") || !sameHost(h, baseUrl)) continue; val ext = urlExt(h); if (ext in AUDIO_EXTS || ext in DOC_VIDEO_EXTS || ext in SKIP_EXTS || isParentUrl(h, baseUrl)) continue
              val nu = normUrl(h); if (nu in ignoreUrls || nu in seenAudio || nu in seenFolders) continue; if (hasAudios && !isLikelyChildFolder(a, h, baseUrl)) continue
              val label = sanitizeName(a.text().trim().ifEmpty { a.attr("title").trim() }.ifEmpty { a.selectFirst("img")?.attr("alt")?.trim() ?: "" })
              if (label.isEmpty() || (label.length == 1 && !label[0].isLetterOrDigit()) || label.lowercase(Locale.US) in SKIP_WORDS) continue
              val pathLow = (Uri.parse(h).path ?: "").lowercase(Locale.US); if (pathLow.endsWith("/login") || pathLow.endsWith("/register") || pathLow.endsWith("/search") || pathLow.endsWith("/chat") || pathLow.endsWith("/forum")) continue
              seenFolders.add(nu); folders.add(FoundLink(h, label))
+            }
+            val seenFiles = audios.map { normUrl(it.url) }.toHashSet()
+            for (a in doc.select("a[href], video[src], video source[src]")) {
+             val h = a.absUrl(if (a.hasAttr("href")) "href" else "src").substringBefore('#').trim()
+             if (!h.startsWith("http") || urlExt(h) !in DOC_VIDEO_EXTS || !seenFiles.add(normUrl(h))) continue
+             val label = sanitizeName(a.text())
+             audios.add(FoundLink(h, if (!isJunkTitle(label)) label else guessNameFromUrl(h)))
             }
             return ScanResult(audios, folders)
            }
@@ -1814,7 +1872,7 @@ jobs:
               else {
                cb.visibility = View.VISIBLE; cb.setOnCheckedChangeListener(null); cb.isChecked = item.checked
                cb.setOnCheckedChangeListener { _, chk -> toggle(item, chk) }
-               tv.text = (if (item.isDir) "\uD83D\uDCC1  " else "\uD83C\uDFB5  ") + item.name + (if (item.isDir && partial(item)) "  (some selected)" else "")
+               tv.text = (if (item.isDir) "\uD83D\uDCC1  " else if (urlExt(item.url) in DOC_VIDEO_EXTS) "\uD83D\uDCC4  " else "\uD83C\uDFB5  ") + item.name + (if (item.isDir && partial(item)) "  (some selected)" else "")
                row.setOnClickListener { if (item.isDir) openNode(item) else toggle(item, !item.checked) }
               }
               return row
@@ -1931,7 +1989,7 @@ jobs:
                 }
                } catch (e: Exception) { }
               }
-              if (!batchCancelled.get()) runOnUiThread { toast(if (queuedSongs == 0 && savedTexts > 0) "Saved " + savedTexts + " text files" else if (queuedSongs == 0) "Nothing to download in " + cleanRoot else "Queued " + queuedSongs + " songs in " + cleanRoot) }
+              if (!batchCancelled.get()) runOnUiThread { toast(if (queuedSongs == 0 && savedTexts > 0) "Saved " + savedTexts + " text files" else if (queuedSongs == 0) "Nothing to download in " + cleanRoot else "Queued " + queuedSongs + " files in " + cleanRoot) }
              } finally { scanCount.decrementAndGet() }
             }.start()
            }
@@ -1940,13 +1998,13 @@ jobs:
             for ((audios, folderPath, pageUrl) in groups) {
              if (audios.isEmpty()) continue; val cleanFolder = sanitizeFolder(folderPath); val usedNames = HashSet<String>()
              for (a in audios) {
-              val ext = urlExt(a.url).let { if (it in AUDIO_EXTS) ".$it" else ".mp3" }; var cleanTitle = sanitizeName(a.name).ifEmpty { "Track" }
+              val ext = urlExt(a.url).let { if (it in AUDIO_EXTS || it in DOC_VIDEO_EXTS) ".$it" else ".mp3" }; var cleanTitle = sanitizeName(a.name).ifEmpty { "Track" }
               if (!usedNames.add(cleanTitle.lowercase(Locale.US))) { val fromUrl = guessNameFromUrl(a.url); if (!isJunkTitle(fromUrl) && usedNames.add(fromUrl.lowercase(Locale.US))) cleanTitle = fromUrl else { var n = 2; while (!usedNames.add("$cleanTitle ($n)".lowercase(Locale.US))) n++; cleanTitle = "$cleanTitle ($n)" } }
-              val d = DlItem(cleanTitle, 0, 0, null, null, ""); d.kind = 1; d.link = a.url; d.page = pageUrl; d.profile = profile; d.ua = ua; d.name = cleanTitle + ext; d.folder = cleanFolder; d.customName = true; d.expectAudio = true; toRun.add(d)
+              val d = DlItem(cleanTitle, 0, 0, null, null, ""); d.kind = 1; d.link = a.url; d.page = pageUrl; d.profile = profile; d.ua = ua; d.name = cleanTitle + ext; d.folder = cleanFolder; d.customName = true; d.expectAudio = urlExt(a.url) !in DOC_VIDEO_EXTS; toRun.add(d)
              }
             }
             if (toRun.isEmpty()) return
-            val startAll: (List<DlItem>) -> Unit = { ok -> if (ok.isNotEmpty()) { items.addAll(0, ok); dlTab = 0; if (animate) { flyToDownload(); toast("Added " + ok.size + " songs to Downloads") }; scheduleSaveItems(); if (dlPage.visibility == View.VISIBLE) refreshDl(); tickService(); for (d in ok) { d.stop = 0; d.state = 0; d.gen++; val g = d.gen; directExec.execute { runDirect(d, g) } } } }
+            val startAll: (List<DlItem>) -> Unit = { ok -> if (ok.isNotEmpty()) { items.addAll(0, ok); dlTab = 0; if (animate) { flyToDownload(); toast("Added " + ok.size + " files to Downloads") }; scheduleSaveItems(); if (dlPage.visibility == View.VISIBLE) refreshDl(); tickService(); for (d in ok) { d.stop = 0; d.state = 0; d.gen++; val g = d.gen; directExec.execute { runDirect(d, g) } } } }
             if (animate) askDupThen(toRun, startAll) else startAll(toRun)
            }
            private fun enqueueAudioList(audios: List<FoundLink>, folderPath: String, pageUrl: String, ua: String?, profile: String, animate: Boolean) {
@@ -2669,6 +2727,7 @@ jobs:
            }
 
            private fun audioExtFromMeta(cd: String?, url: String, ct: String): String {
+            urlExt(url).let { if (it in DOC_VIDEO_EXTS) return ".$it" }
             val cdName = if (!cd.isNullOrEmpty()) URLUtil.guessFileName(url, cd, null) else ""; urlExt(cdName).let { if (it in AUDIO_EXTS) return ".$it" }; urlExt(url).let { if (it in AUDIO_EXTS) return ".$it" }
             return when { ct.contains("flac") -> ".flac"; ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a") -> ".m4a"; ct.contains("ogg") -> ".ogg"; ct.contains("wav") -> ".wav"; else -> ".mp3" }
            }
