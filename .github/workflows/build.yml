@@ -150,7 +150,7 @@ jobs:
           {
             "manifest_version": 2,
             "name": "ABH Bridge",
-            "version": "1.1",
+            "version": "1.3",
             "browser_specific_settings": {
               "gecko": {
                 "id": "abh@abhbrowser.local"
@@ -158,6 +158,7 @@ jobs:
             },
             "permissions": [
               "nativeMessaging",
+              "webRequest",
               "nativeMessagingFromContent",
               "geckoViewAddons",
               "cookies",
@@ -169,6 +170,12 @@ jobs:
             "content_scripts": [
               {
                 "matches": ["<all_urls>"],
+                "js": ["vidhold.js"],
+                "run_at": "document_start",
+                "all_frames": true
+              },
+              {
+                "matches": ["<all_urls>"],
                 "js": ["content.js"],
                 "run_at": "document_start",
                 "all_frames": false
@@ -178,6 +185,21 @@ jobs:
           EOF_FILE
 
           cat > app/src/main/assets/abh/background.js <<'EOF_FILE'
+          const media = new Map();
+          browser.webRequest.onBeforeRequest.addListener((d) => {
+            if (d.tabId < 0) return;
+            if (d.type === "main_frame") { media.delete(d.tabId); return; }
+            if (!/\.(mp4|m3u8|webm|mpd|mov|mkv)$/i.test(d.url.split("#")[0].split("?")[0])) return;
+            const list = media.get(d.tabId) || [];
+            if (list.some((x) => x.u === d.url)) return;
+            list.push({ u: d.url, l: "", r: d.documentUrl || d.originUrl || "" });
+            if (list.length > 60) list.shift();
+            media.set(d.tabId, list);
+          }, { urls: ["<all_urls>"] });
+          browser.tabs && browser.tabs.onRemoved && browser.tabs.onRemoved.addListener((id) => media.delete(id));
+          browser.runtime.onMessage.addListener((msg, sender) => {
+            if (msg && msg.cmd === "getMedia" && sender.tab) return Promise.resolve(media.get(sender.tab.id) || []);
+          });
           const bgPort = browser.runtime.connectNative("abh");
           bgPort.onMessage.addListener(async (msg) => {
             if (!msg || !msg.id) return;
@@ -190,6 +212,62 @@ jobs:
               bgPort.postMessage({ id: msg.id, ok: false, error: String(e) });
             }
           });
+          EOF_FILE
+
+          cat > app/src/main/assets/abh/vidhold.js <<'EOF_FILE'
+          (function () {
+            var timer = 0, x = 0, y = 0, hit = null, firedAt = 0;
+            var yt = /(^|\.)youtube\.com$/.test(location.hostname);
+            var PLAYER = '[class*="player" i],[id*="player" i],.video-js,.jwplayer,.plyr';
+            function cancel() { clearTimeout(timer); timer = 0; }
+            function big(el) { var r = el.getBoundingClientRect(); return r.width >= 110 && r.height >= 60; }
+            function find(t, px, py) {
+              if (!t || !t.closest || t.closest("input,textarea,select,.ytp-chrome-bottom,nav,header,footer")) return null;
+              var a = t.closest("a[href]");
+              if (yt) {
+                var card = t.closest("ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-playlist-video-renderer,ytm-reel-item-renderer,ytd-rich-item-renderer,ytd-video-renderer,ytd-compact-video-renderer");
+                var sel = 'a[href*="watch?v="],a[href*="/shorts/"]';
+                var l = a && a.matches(sel) ? a : (card ? card.querySelector(sel) : null);
+                if (l) return { href: l.href, title: "" };
+              }
+              var stack = document.elementsFromPoint(px, py);
+              for (var i = 0; i < stack.length; i++) {
+                var el = stack[i];
+                if (el.tagName === "VIDEO" && big(el)) return { href: "", title: "" };
+              }
+              if (a) {
+                var box = a.closest('article,li,[class*="video" i],[class*="thumb" i],[class*="item" i]') || a;
+                if (box.querySelectorAll("a[href]").length > 6) box = a;
+                var pic = box.querySelector('img,video,picture,[style*="background-image"]');
+                var vlike = /(video|watch|movie|clip|embed|\/v\/)/i.test(a.href + " " + a.className + " " + box.className) || /\b\d{1,2}:\d{2}\b/.test(box.textContent || "");
+                if (pic && big(pic) && vlike && /^https?:/.test(a.href)) return { href: a.href, title: (a.title || pic.alt || "").slice(0, 100) };
+                return null;
+              }
+              var pl = t.closest(PLAYER);
+              if (pl && big(pl) && (yt ? /\/(watch|shorts|live)/.test(location.pathname) : pl.querySelector("video,iframe"))) return { href: "", title: "" };
+              return null;
+            }
+            document.addEventListener("touchstart", function (e) {
+              cancel(); hit = null;
+              if (e.touches.length !== 1) return;
+              x = e.touches[0].clientX; y = e.touches[0].clientY;
+              try { hit = find(e.target, x, y); } catch (err) {}
+              if (!hit) return;
+              timer = setTimeout(function () {
+                timer = 0; firedAt = Date.now();
+                browser.runtime.sendNativeMessage("abh", { event: "vidHold", href: hit.href, title: hit.title });
+              }, 450);
+            }, true);
+            document.addEventListener("touchmove", function (e) {
+              var p = e.touches[0];
+              if (Math.abs(p.clientX - x) > 15 || Math.abs(p.clientY - y) > 15) { cancel(); hit = null; }
+            }, true);
+            document.addEventListener("touchend", cancel, true);
+            document.addEventListener("touchcancel", cancel, true);
+            function block(e) { e.preventDefault(); e.stopImmediatePropagation(); }
+            window.addEventListener("contextmenu", function (e) { if (hit) block(e); }, true);
+            window.addEventListener("click", function (e) { if (Date.now() - firedAt < 1200) block(e); }, true);
+          })();
           EOF_FILE
 
           cat > app/src/main/assets/abh/content.js <<'EOF_FILE'
@@ -431,24 +509,6 @@ jobs:
               } catch (x) {}
             }, true);
 
-            var ytTimer = 0, ytX = 0, ytY = 0;
-            function ytCancel() { clearTimeout(ytTimer); ytTimer = 0; }
-            document.addEventListener("touchstart", function (e) {
-              ytCancel();
-              if (location.hostname.indexOf("youtube.com") < 0 || e.touches.length !== 1) return;
-              var t = e.target;
-              if (!t || !t.closest || !t.closest("#movie_player, .html5-video-player, video")) return;
-              if (t.closest("button, a, .ytp-chrome-bottom")) return;
-              ytX = e.touches[0].clientX; ytY = e.touches[0].clientY;
-              ytTimer = setTimeout(function () { ytTimer = 0; sendEvt("onYtHold"); }, 500);
-            }, true);
-            document.addEventListener("touchmove", function (e) {
-              var p = e.touches[0];
-              if (Math.abs(p.clientX - ytX) > 15 || Math.abs(p.clientY - ytY) > 15) ytCancel();
-            }, true);
-            document.addEventListener("touchend", ytCancel, true);
-            document.addEventListener("touchcancel", ytCancel, true);
-
             document.addEventListener("click", function (e) {
               var t = e.target;
               if (!t || !t.closest) return;
@@ -544,7 +604,12 @@ jobs:
                   var re = /https?:\\?\/\\?\/[^'"\s<>\\]+?\.(?:mp4|m3u8|webm|mpd)(?:\?[^'"\s<>\\]*)?/gi;
                   var tx = document.documentElement ? document.documentElement.innerHTML : "", m, n = 0;
                   while ((m = re.exec(tx)) !== null && n < 80) { addS(m[0].replace(/\\\//g, "/"), ""); n++; }
-                  res = JSON.stringify(out);
+                  var reply = function (net) {
+                              (net || []).forEach(function (x) { if (!seen[x.u]) { seen[x.u] = 1; out.push(x); } });
+                              port.postMessage({ id: msg.id, result: JSON.stringify(out) });
+                            };
+                            browser.runtime.sendMessage({ cmd: "getMedia" }).then(reply, function () { reply([]); });
+                            return;
                 } else if (msg.cmd === "getInfo") {
                   var as = document.querySelectorAll("a[href]"), ls = [];
                   for (var i2 = 0; i2 < as.length; i2++) {
@@ -1002,6 +1067,11 @@ jobs:
            }
 
            private fun makeContentMsgDelegate(tab: Tab) = object : WebExtension.MessageDelegate {
+            override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
+             val o = message as? JSONObject ?: return null
+             if (o.optString("event") == "vidHold") mainHandler.post { vidHold(tab, o.optString("href"), o.optString("title")) }
+             return null
+            }
             override fun onConnect(port: WebExtension.Port) {
              tab.port = port
              port.setDelegate(object : WebExtension.PortDelegate {
@@ -1271,6 +1341,7 @@ jobs:
               closeDownloadTab(tab)
              }
              override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
+              if (System.currentTimeMillis() - lastYtHold < 1500) return
               val linkUri = element.linkUri ?: ""
               val srcUri = element.srcUri ?: ""
               val ex = linkUri.ifEmpty { srcUri }
@@ -2396,7 +2467,7 @@ jobs:
             toast("Checking video sizes...")
             Thread {
              val sizes = HashMap<String, Long>(); var n = 0
-             for (f in byH.values) if (!isStream(f) && n < 4) { n++; try { val conn = openFollow(f.url, ua, 0L, profile, page); sizes[f.url] = conn.contentLengthLong; conn.disconnect() } catch (e: Exception) { } }
+             for (f in byH.values) if (!isStream(f) && n < 4) { n++; try { val conn = openFollow(f.url, ua, 0L, profile, refOf(f.url, page)); sizes[f.url] = conn.contentLengthLong; conn.disconnect() } catch (e: Exception) { } }
              runOnUiThread {
               val entries = ArrayList<QSrc>(); val best: FoundLink? = master ?: byH.values.firstOrNull() ?: use.firstOrNull()
               fun sz(f: FoundLink): String { val v = sizes[f.url] ?: 0L; return if (v > 0) " - ~" + fmtSize(v) else "" }
@@ -2452,19 +2523,30 @@ jobs:
             }
             sendTabCmd(t, "getSniff") { raw ->
              val list = ArrayList<FoundLink>(); val seen = HashSet<String>()
-             try { if (raw.isNotEmpty()) { val arr = JSONArray(raw); for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val u = o.optString("u"); if (seen.add(u)) list.add(FoundLink(u, o.optString("l"))) } } } catch (e: Exception) { }
+             try { if (raw.isNotEmpty()) { val arr = JSONArray(raw); for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); val u = o.optString("u"); val r = o.optString("r"); if (r.startsWith("http")) mediaRef[u] = r; if (seen.add(u)) list.add(FoundLink(u, o.optString("l"))) } } } catch (e: Exception) { }
              val cand = list.filter { isMediaUrl(it.url) }
              if (cand.isEmpty()) notFound() else showSniffed(cand, url, title, currentWebUa(), t.profile)
             }
            }
-           private var lastYtHold = 0L
+           private val mediaRef = ConcurrentHashMap<String, String>()
+                     private fun refOf(link: String, page: String): String = mediaRef[link] ?: page
+                     private var lastYtHold = 0L
            private fun ytHold(tab: Tab) {
             if (tabs.getOrNull(cur) !== tab || ytId(tab.url).isEmpty()) return
             val now = System.currentTimeMillis(); if (now - lastYtHold < 3000) return
             lastYtHold = now
             longPressVideo(tab.url, tab.title.ifEmpty { "Video" })
            }
-           private fun longPressVideo(url: String, title: String = "Video", fallback: (() -> Unit)? = null) {
+           private fun vidHold(tab: Tab, href: String, title: String) {
+                      if (tabs.getOrNull(cur) !== tab || tab.home) return
+                      val now = System.currentTimeMillis(); if (now - lastYtHold < 1500) return
+                      lastYtHold = now
+                      val url = href.ifEmpty { tab.url }
+                      if (!url.startsWith("http")) return
+                      if (ytListId(url).isNotEmpty() && ytId(url).isNotEmpty()) { askVideoOrPlaylist(url); return }
+                      longPressVideo(url, title.ifEmpty { if (href.isEmpty()) tab.title.ifEmpty { "Video" } else "Video" })
+                     }
+                     private fun longPressVideo(url: String, title: String = "Video", fallback: (() -> Unit)? = null) {
             if (!ready) { toast("Downloader is starting, try again in a moment"); return }
             val link = normalUrl(url)
             val wait = dlg().setTitle("Please wait").setMessage("Checking this video's qualities...").setCancelable(true).setOnCancelListener { try { YoutubeDL.getInstance().destroyProcessById(qPid) } catch (e: Exception) { } }.show()
@@ -2537,7 +2619,7 @@ jobs:
             val cf = File(cacheDir, "cookies_q.txt"); val pid = "q" + System.nanoTime(); qPid = pid; val finished = AtomicBoolean(false)
             Thread { try { Thread.sleep(30000) } catch (e: Exception) { }; if (!finished.get()) try { YoutubeDL.getInstance().destroyProcessById(pid) } catch (e: Exception) { } }.start()
             try {
-             val req = YoutubeDLRequest(link); req.addOption("--dump-single-json"); req.addOption("--no-playlist"); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
+             val req = YoutubeDLRequest(link); req.addOption("--dump-single-json"); req.addOption("--no-playlist"); if (!isYt(link)) req.addOption("--user-agent", currentWebUa()); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
              val jsonLine = YoutubeDL.getInstance().execute(req, pid).out.lines().lastOrNull { it.trimStart().startsWith("{") } ?: return emptyList()
              val arr = JSONObject(jsonLine).optJSONArray("formats") ?: return emptyList(); val heights = java.util.TreeMap<Int, Long>(); val fpsBy = java.util.HashMap<Int, Int>(); var audioBest = 0L
              for (i in 0 until arr.length()) { val f = arr.getJSONObject(i); val vc = f.optString("vcodec", "none"); val ac = f.optString("acodec", "none"); val h = f.optInt("height", 0); val size = maxOf(f.optLong("filesize", 0L), f.optLong("filesize_approx", 0L)); if (vc != "none" && vc != "null" && h > 0) { heights[h] = maxOf(heights[h] ?: 0L, size); val fp = f.optDouble("fps", 0.0).toInt(); if (fp > (fpsBy[h] ?: 0)) fpsBy[h] = fp } else if (vc == "none" && ac != "none" && ac != "null") audioBest = maxOf(audioBest, size) }
@@ -2582,7 +2664,7 @@ jobs:
             if (d.stop != 0 || d.gen != g) return; d.state = 1; ui(); val dir = File(filesDir, "parts/" + d.id); val cf = File(cacheDir, "cookies" + d.id + ".txt")
             try {
              dir.mkdirs(); val req = YoutubeDLRequest(d.link); val tag = if (d.qtag.isEmpty() || d.qtag == "audio") "" else if (d.qtag == "auto") " [%(height)sp]" else " [${d.qtag}]"
-             req.addOption("-o", dir.absolutePath + "/" + d.prefix + "%(title).80s$tag.%(ext)s"); req.addOption("--no-playlist"); req.addOption("-N", "4"); if (!isYt(d.link) && d.page.isNotEmpty()) req.addOption("--referer", d.page); if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
+             req.addOption("-o", dir.absolutePath + "/" + d.prefix + "%(title).80s$tag.%(ext)s"); req.addOption("--no-playlist"); req.addOption("-N", "4"); if (!isYt(d.link)) { req.addOption("--user-agent", d.ua ?: currentWebUa()); val rf = refOf(d.link, d.page); if (rf.isNotEmpty()) req.addOption("--referer", rf) }; if (cookies != null) { cf.writeText(cookies); req.addOption("--cookies", cf.absolutePath) }
              if (d.audio) { req.addOption("-x"); req.addOption("--audio-format", "mp3"); req.addOption("--audio-quality", "0") } else { req.addOption("-f", d.fmt); req.addOption("-S", "res,ext:mp4:m4a"); req.addOption("--merge-output-format", "mp4") }
              YoutubeDL.getInstance().execute(req, d.id) { p, _, line -> if (d.gen == g) { if (p >= 0f) d.progress = p.toInt().coerceIn(0, 100); val m = SIZE_RE.find(line); if (m != null) d.sizeLabel = m.groupValues[2]; ui() } }
              val f = (dir.listFiles() ?: emptyArray()).filter { !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.contains(".part-") }.maxByOrNull { it.length() } ?: throw Exception("No file was downloaded")
@@ -2750,7 +2832,7 @@ jobs:
             if (d.stop != 0 || d.gen != g) return false
             val latch = CountDownLatch(1); var completed = false; var errMsg: String? = null
             val reqB = WebRequest.Builder(d.link)
-            if (d.page.isNotEmpty()) reqB.addHeader("Referer", d.page)
+            val rf = refOf(d.link, d.page); if (rf.isNotEmpty()) reqB.addHeader("Referer", rf)
             webExecutor.fetch(reqB.build()).accept({ resp ->
              if (resp == null || resp.statusCode !in 200..299 || resp.body == null) {
               errMsg = "Server returned HTTP ${resp?.statusCode ?: 0}"
@@ -2794,7 +2876,7 @@ jobs:
               val host = (Uri.parse(d.link).host ?: "").lowercase(Locale.US); var useWv = host in wvOnlyHosts
               if (!useWv) {
                try {
-                var offset = if (tmpFile.exists()) tmpFile.length() else 0L; var conn = openFollow(d.link, d.ua, offset, d.profile, d.page); var ct = (conn.contentType ?: "").lowercase(Locale.US)
+                var offset = if (tmpFile.exists()) tmpFile.length() else 0L; var conn = openFollow(d.link, d.ua, offset, d.profile, refOf(d.link, d.page)); var ct = (conn.contentType ?: "").lowercase(Locale.US)
                 if (d.expectAudio && ct.contains("text/html")) {
                  val html = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().take(200000) }; val base = conn.url.toString(); conn.disconnect(); val doc = Jsoup.parse(html, base)
                  var redir = doc.selectFirst("meta[http-equiv=refresh]")?.attr("content")?.substringAfter("url=", "")?.trim('"', '\'', ' ') ?: ""
