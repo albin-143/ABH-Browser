@@ -1879,6 +1879,18 @@ jobs:
              refresh()
             }
            }
+           private fun nextChapterUrl(doc: Document): String = doc.select("a[href]").firstOrNull { val t = it.text(); t.contains("Next Chapter", true) || t.contains("\u0b85\u0b9f\u0bc1\u0ba4\u0bcd\u0ba4 \u0b85\u0ba4\u0bbf\u0b95\u0bbe\u0bb0\u0bae\u0bcd") }?.absUrl("href")?.substringBefore('#') ?: ""
+           private fun readableText(doc: Document): String {
+            val body = doc.body()?.clone() ?: return ""
+            body.select("script, style, noscript, select, nav, header, footer").remove()
+            body.select("br, p, div, li, tr, h1, h2, h3, h4").forEach { it.after("\n") }
+            return body.wholeText().replace(Regex("[ \t]+"), " ").replace(Regex("\n\s*\n+"), "\n\n").trim()
+           }
+           private fun isTextPage(doc: Document): Boolean {
+            if (nextChapterUrl(doc).isNotEmpty()) return true
+            val all = readableText(doc).length; val linked = doc.select("a[href]").sumOf { it.text().length }
+            return all - linked > 3000 && all - linked > 3 * linked
+           }
            private fun startTreeBatch(rootName: String, rootUrl: String, auds: List<Triple<List<FoundLink>, String, String>>, dirs: List<Triple<FoundLink, String, String>>, templateLinks: Set<String>, ua: String?, profile: String) {
             val cleanRoot = sanitizeFolder(rootName)
             toast(if (dirs.isNotEmpty()) "Scanning " + dirs.size + " folder(s) & starting downloads..." else "Starting downloads...")
@@ -1887,7 +1899,7 @@ jobs:
             activeBatchCancel?.set(true); val batchCancelled = AtomicBoolean(false); activeBatchCancel = batchCancelled; scanCount.incrementAndGet(); tickService()
             Thread {
              try {
-              var queuedSongs = 0; var scannedCount = 0; val visited = HashSet<String>(templateLinks); visited.add(normUrl(rootUrl))
+              var queuedSongs = 0; var savedTexts = 0; var scannedCount = 0; val bookUrls = dirs.map { it.first.url.substringBefore('#') }.toSet(); val visited = HashSet<String>(templateLinks); visited.add(normUrl(rootUrl))
               val seenSongKeys = HashSet<String>(); val rootSlash = cleanRoot.count { it == '/' }; val queue = ArrayDeque<Triple<FoundLink, String, String>>()
               for (dd in dirs) queue.addLast(dd)
               while (!batchCancelled.get() && queue.isNotEmpty() && scannedCount < 2000 && queuedSongs < 10000) {
@@ -1895,6 +1907,23 @@ jobs:
                try {
                 val (subFinal, subDoc) = fetchHtml(folderLink.url, ua, profile, refUrl, batchCancelled); if (batchCancelled.get()) break; visited.add(normUrl(subFinal))
                 val subRes = analyzePage(subDoc, subFinal, visited)
+                if (subRes.audios.isEmpty() && isTextPage(subDoc)) {
+                 val text = StringBuilder(); val seenPages = HashSet<String>(); seenPages.add(folderLink.url.substringBefore('#')); seenPages.add(subFinal.substringBefore('#'))
+                 var pageUrl = subFinal; var pageDoc = subDoc; var complete = true
+                 while (!batchCancelled.get()) {
+                  text.append(readableText(pageDoc)).append("\n\n")
+                  val next = nextChapterUrl(pageDoc)
+                  if (next.isEmpty() || next in bookUrls || !sameHost(next, subFinal) || !seenPages.add(next) || seenPages.size > 200) break
+                  try { val r = fetchHtml(next, ua, profile, pageUrl, batchCancelled); pageUrl = r.first; pageDoc = r.second } catch (e: Exception) { complete = false; break }
+                 }
+                 if (!batchCancelled.get()) {
+                  val fname = sanitizeName(rootName + " - " + folderLink.name).take(80) + (if (complete) "" else " (incomplete)") + ".txt"
+                  val saved = saveTextToDownloads(fname, text.toString())
+                  if (saved != null) savedTexts++
+                  runOnUiThread { toast(if (saved != null) "Saved: " + saved else "Could not save " + folderLink.name) }
+                 }
+                 continue
+                }
                 if (subRes.audios.isNotEmpty()) { val uniqueAudios = subRes.audios.filter { seenSongKeys.add(folderPath + "|" + normUrl(it.url)) }; if (uniqueAudios.isNotEmpty()) { queuedSongs += uniqueAudios.size; runOnUiThread { if (!batchCancelled.get()) enqueueAudioList(uniqueAudios, folderPath, subFinal, ua, profile, false) } } }
                 val isLetterTab = folderLink.name.length == 1 || folderLink.name.equals("Other", ignoreCase = true); val hasAzBar = subRes.folders.count { it.name.length == 1 && it.name[0] in 'A'..'Z' } >= 10
                 if (subRes.folders.isNotEmpty() && folderPath.count { it == '/' } - rootSlash < 8) {
@@ -1902,7 +1931,7 @@ jobs:
                 }
                } catch (e: Exception) { }
               }
-              if (!batchCancelled.get()) runOnUiThread { toast("Queued " + queuedSongs + " songs in " + cleanRoot) }
+              if (!batchCancelled.get()) runOnUiThread { toast(if (queuedSongs == 0 && savedTexts > 0) "Saved " + savedTexts + " text files" else if (queuedSongs == 0) "Nothing to download in " + cleanRoot else "Queued " + queuedSongs + " songs in " + cleanRoot) }
              } finally { scanCount.decrementAndGet() }
             }.start()
            }
