@@ -150,7 +150,7 @@ jobs:
           {
             "manifest_version": 2,
             "name": "ABH Bridge",
-            "version": "1.0",
+            "version": "1.1",
             "browser_specific_settings": {
               "gecko": {
                 "id": "abh@abhbrowser.local"
@@ -417,6 +417,7 @@ jobs:
               var tx2 = a ? (a.innerText || a.textContent || a.title || "").trim() : "";
               if (isJk(tx2)) tx2 = rTitle(row, a, a || t);
               lastUrl = u || "";
+              sendEvt("setTap", { u: lastUrl });
               lastText = tx2 || "";
               try {
                 var im0 = t.closest("img");
@@ -810,6 +811,7 @@ jobs:
            var url = ""; var title = ""; var progress = 0; var canGoBack = false; var canGoForward = false
            var port: WebExtension.Port? = null; var sessionState: GeckoSession.SessionState? = null
            var dead = false; var revivedAt = 0L
+           @Volatile var tapUrl = ""; @Volatile var tapAt = 0L
           }
           class DlItem(var title: String, @Volatile var state: Int, @Volatile var progress: Int, var uri: String?, var mime: String?, @Volatile var msg: String) {
            var name = ""; var id = nextDlId(); var kind = 0; var link = ""; var page = ""; var audio = false; var fmt = ""; var ua: String? = null
@@ -958,7 +960,7 @@ jobs:
             click(R.id.setBack) { hidePages() }; click(R.id.tabsBack) { hidePages() }
             click(R.id.tabsAdd) { captureThumb(tabs.getOrNull(cur)); newTab(); showTab(tabs.size - 1); hidePages() }
             click(R.id.bBack) { onBackPressed() }
-            click(R.id.bFwd) { val t = tabs[cur]; if (t.home && t.url.isNotEmpty()) { t.home = false; refresh() } else if (t.canGoForward) t.session.goForward() }
+            click(R.id.bFwd) { val t = tabs[cur]; if (t.home && t.url.isNotEmpty()) { t.home = false; refresh() } else if (t.canGoForward) { t.tapAt = 0L; t.session.goForward() } }
             click(R.id.bHome) { tabs[cur].home = true; refresh() }
             click(R.id.bAdd) { captureThumb(tabs.getOrNull(cur)); newTab(); showTab(tabs.size - 1) }
             click(R.id.bTabs) { showTabs() }; click(R.id.bMenu) { showMenu(it) }
@@ -1017,6 +1019,7 @@ jobs:
                 }
                 "onPickGithubWebFolder" -> startFolderPick(0)
                 "setTitleHit" -> { titleHit = o.optBoolean("b", false); titleHitTime = System.currentTimeMillis() }
+                "setTap" -> { tab.tapUrl = o.optString("u"); tab.tapAt = System.currentTimeMillis() }
                 "onYtHold" -> ytHold(tab)
                 "setMediaHit" -> { mediaKind = o.optInt("kind", 0); mediaHref = o.optString("href", ""); mediaTime = System.currentTimeMillis() }
                }
@@ -1153,6 +1156,7 @@ jobs:
             tabs[cur].mode = curMode(); updateSettingsUi(); toast(if (desktop) "Desktop mode ON" else "Desktop mode OFF")
            }
 
+           private fun tappedLink(t: Tab): String = if (System.currentTimeMillis() - t.tapAt < 3000 && t.tapUrl.startsWith("http")) t.tapUrl else ""
            private fun wantsNewTab(from: String, to: String): Boolean {
             val src = siteKey(Uri.parse(from).host ?: ""); val dst = Uri.parse(to).host ?: ""
             if (src in setOf("google.com", "youtube.com", "github.com", "wikipedia.org", "facebook.com", "instagram.com", "whatsapp.com")) return true
@@ -1179,11 +1183,21 @@ jobs:
                startDirectNamed(u, th, tab.url.ifEmpty { u }, tab.profile, "", true, currentWebUa())
                return GeckoResult.deny()
               }
+              val tapped = tappedLink(tab)
+              if (tapped.isNotEmpty() && request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT && !request.isDirectNavigation && !request.isRedirect && !wantsNewTab(tab.url, u)) {
+               val dst = siteKey(Uri.parse(u).host ?: "")
+               if (u.startsWith("http") && dst != siteKey(Uri.parse(tab.url).host ?: "") && dst != siteKey(Uri.parse(tapped).host ?: "")) {
+                if (tapped.substringBefore('#') != tab.url.substringBefore('#')) mainHandler.post { session.loadUri(tapped) }
+                return GeckoResult.deny()
+               }
+              }
               return GeckoResult.allow()
              }
              override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
               if (!wantsNewTab(tab.url, uri)) {
-               if (uri.startsWith("http")) mainHandler.post { session.loadUri(uri) }
+               val tapped = tappedLink(tab)
+               val wanted = if (siteKey(Uri.parse(uri).host ?: "") == siteKey(Uri.parse(tab.url).host ?: "")) uri else tapped
+               if (wanted.startsWith("http") && wanted.substringBefore('#') != tab.url.substringBefore('#')) mainHandler.post { session.loadUri(wanted) }
                return GeckoResult.fromValue<GeckoSession>(null)
               }
               captureThumb(tabs.getOrNull(cur))
@@ -2168,7 +2182,7 @@ jobs:
            private fun showPage(p: View) { setBarsHidden(false); p.visibility = View.VISIBLE; if (p === setPage) updateSettingsUi(); if (p === dlPage) refreshDl(); updateFab() }
            private fun hidePages() { dlPage.visibility = View.GONE; setPage.visibility = View.GONE; tabsPage.visibility = View.GONE; updateFab() }
            private fun updateFab() { fab.visibility = if (prefs.getBoolean("fabOn", true) && !tabs[cur].home && dlPage.visibility != View.VISIBLE && setPage.visibility != View.VISIBLE && tabsPage.visibility != View.VISIBLE) View.VISIBLE else View.GONE }
-           override fun onBackPressed() { if (customViewOpen) { hideCustom(); return }; if (dlPage.visibility == View.VISIBLE || setPage.visibility == View.VISIBLE || tabsPage.visibility == View.VISIBLE) { hidePages(); return }; val t = tabs[cur]; if (!t.home && t.canGoBack) t.session.goBack() else if (!t.home) { t.home = true; refresh() } else super.onBackPressed() }
+           override fun onBackPressed() { if (customViewOpen) { hideCustom(); return }; if (dlPage.visibility == View.VISIBLE || setPage.visibility == View.VISIBLE || tabsPage.visibility == View.VISIBLE) { hidePages(); return }; val t = tabs[cur]; t.tapAt = 0L; if (!t.home && t.canGoBack) t.session.goBack() else if (!t.home) { t.home = true; refresh() } else super.onBackPressed() }
 
            override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
             if (requestCode == 83) { if (isDefaultBrowser()) updateSettingsUi() else openDefaultAppsSettings() }
