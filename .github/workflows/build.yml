@@ -1709,8 +1709,8 @@ jobs:
            private fun isTextFileUrl(u: String): Boolean {
             if (!u.startsWith("http")) return false
             val host = Uri.parse(u).host ?: ""; val ext = urlExt(u)
-            val textExt = ext in setOf("yml", "yaml", "txt", "md", "json", "kt", "kts", "java", "py", "gradle", "sh", "xml", "log", "csv", "ini")
-            return if (host == "raw.githubusercontent.com") textExt || ext.isEmpty() else textExt && host != "github.com"
+            val textExt = ext in setOf("yml", "yaml", "txt", "md", "json", "kt", "kts", "java", "py", "gradle", "sh", "xml", "log", "csv", "ini", "dart", "c", "cpp", "h", "hpp", "cs", "go", "rs", "swift", "php", "rb", "js", "ts", "jsx", "tsx", "css", "sql", "properties", "toml", "conf", "bat", "ps1")
+            return if (host == "raw.githubusercontent.com") ext !in setOf("jpg", "jpeg", "png", "gif", "webp", "mp4", "webm", "mp3", "pdf", "zip", "apk") else textExt && host != "github.com"
            }
            private fun textHoldTouch(ev: MotionEvent) {
             when (ev.actionMasked) {
@@ -1718,8 +1718,8 @@ jobs:
               cancelTextHold(); holdX = ev.x; holdY = ev.y
               val t = tabs.getOrNull(cur) ?: return
               if (t.home || !isTextFileUrl(t.url)) return
-              val r = Runnable { if (tabs.getOrNull(cur) === t) showRawTextMenu(t, t.url) }
-              textHold = r; mainHandler.postDelayed(r, 600)
+              val down = ev.downTime; val r = Runnable { if (tabs.getOrNull(cur) === t) { val c = MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, holdX, holdY, 0); window.superDispatchTouchEvent(c); c.recycle(); showRawTextMenu(t, t.url) } }
+              textHold = r; mainHandler.postDelayed(r, 400)
              }
              MotionEvent.ACTION_MOVE -> if (abs(ev.x - holdX) > dp(12) || abs(ev.y - holdY) > dp(12)) cancelTextHold()
              MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelTextHold()
