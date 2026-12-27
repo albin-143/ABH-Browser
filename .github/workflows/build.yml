@@ -986,12 +986,11 @@ jobs:
              val rtSettings = GeckoRuntimeSettings.Builder()
               .javaScriptEnabled(true)
               .preferredColorScheme(if (dark) GeckoRuntimeSettings.COLOR_SCHEME_DARK else GeckoRuntimeSettings.COLOR_SCHEME_LIGHT)
-              .automaticFontSizeAdjustment(false)
+              .automaticFontSizeAdjustment(true)
               .allowInsecureConnections(GeckoRuntimeSettings.ALLOW_ALL)
               .aboutConfigEnabled(true)
               .build()
              gRuntime = GeckoRuntime.create(applicationContext, rtSettings)
-             gRuntime!!.settings.inputAutoZoomEnabled = false
             }
             webExecutor = GeckoWebExecutor(gRuntime!!)
             installBridgeExtension()
