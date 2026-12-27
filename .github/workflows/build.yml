@@ -712,7 +712,10 @@ jobs:
                   <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:padding="24dp">
                     <ImageView android:tag="logo" android:layout_width="150dp" android:layout_height="150dp" android:layout_marginTop="40dp" android:src="@drawable/ic_logo" android:contentDescription="ABH Browser"/>
                     <TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="ABH Browser" android:textSize="30sp" android:textStyle="bold"/>
-                    <EditText android:id="@+id/homeSearch" android:tag="outline" android:layout_height="56dp" android:background="@drawable/bg_outline" android:hint="Search or type URL" android:textSize="16sp" android:singleLine="true" android:inputType="textUri" android:imeOptions="actionGo" android:paddingStart="18dp" android:paddingEnd="18dp" android:layout_width="match_parent" android:layout_marginTop="32dp"/>
+                    <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="32dp">
+                      <EditText android:id="@+id/homeSearch" android:tag="outline" android:layout_height="56dp" android:background="@drawable/bg_outline" android:hint="Search or type URL" android:textSize="16sp" android:singleLine="true" android:inputType="textUri" android:imeOptions="actionGo" android:paddingStart="18dp" android:paddingEnd="80dp" android:layout_width="match_parent"/>
+                      <TextView android:id="@+id/goBtn" android:tag="card" android:layout_width="64dp" android:layout_height="44dp" android:layout_gravity="end|center_vertical" android:layout_marginEnd="6dp" android:background="@drawable/bg_card" android:gravity="center" android:text="Go" android:textSize="16sp" android:textStyle="bold" android:clickable="true" android:focusable="true"/>
+                    </FrameLayout>
                     <TextView android:tag="sec" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:layout_marginBottom="8dp" android:text="Quick links" android:textSize="18sp"/>
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                       <TextView android:id="@+id/qGoogle" android:tag="card" android:layout_width="0dp" android:layout_height="80dp" android:layout_weight="1" android:layout_margin="6dp" android:background="@drawable/bg_card" android:gravity="center" android:text="Google" android:textSize="18sp" android:clickable="true" android:focusable="true"/>
@@ -722,6 +725,8 @@ jobs:
                       <TextView android:id="@+id/qWiki" android:tag="card" android:layout_width="0dp" android:layout_height="80dp" android:layout_weight="1" android:layout_margin="6dp" android:background="@drawable/bg_card" android:gravity="center" android:text="Wikipedia" android:textSize="18sp" android:clickable="true" android:focusable="true"/>
                       <TextView android:id="@+id/qGit" android:tag="card" android:layout_width="0dp" android:layout_height="80dp" android:layout_weight="1" android:layout_margin="6dp" android:background="@drawable/bg_card" android:gravity="center" android:text="GitHub" android:textSize="18sp" android:clickable="true" android:focusable="true"/>
                     </LinearLayout>
+                    <TextView android:id="@+id/histBtn" android:tag="card" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginStart="6dp" android:layout_marginEnd="6dp" android:layout_marginTop="18dp" android:background="@drawable/bg_card" android:gravity="center" android:text="History" android:textSize="18sp" android:clickable="true" android:focusable="true"/>
+                    <LinearLayout android:id="@+id/histBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="vertical" android:visibility="gone"/>
                   </LinearLayout>
                 </ScrollView>
               </FrameLayout>
@@ -729,7 +734,6 @@ jobs:
                 <ImageButton android:id="@+id/bBack" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:src="@drawable/ic_back" android:contentDescription="bBack" android:background="?android:attr/selectableItemBackgroundBorderless"/>
                 <ImageButton android:id="@+id/bFwd" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:src="@drawable/ic_forward" android:contentDescription="bFwd" android:background="?android:attr/selectableItemBackgroundBorderless"/>
                 <ImageButton android:id="@+id/bHome" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:src="@drawable/ic_home" android:contentDescription="bHome" android:background="?android:attr/selectableItemBackgroundBorderless"/>
-                <ImageButton android:id="@+id/bAdd" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:src="@drawable/ic_add" android:contentDescription="bAdd" android:background="?android:attr/selectableItemBackgroundBorderless"/>
                 <FrameLayout android:id="@+id/bTabs" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:clickable="true" android:focusable="true"><TextView android:id="@+id/tabCount" android:tag="tab" android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:background="@drawable/bg_tab" android:gravity="center" android:text="1" android:textSize="14sp" android:textStyle="bold"/></FrameLayout>
                 <ImageButton android:id="@+id/bMenu" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:src="@drawable/ic_menu" android:contentDescription="bMenu" android:background="?android:attr/selectableItemBackgroundBorderless"/>
               </LinearLayout>
@@ -762,6 +766,7 @@ jobs:
                 <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update downloader engine" android:textSize="17sp"/><TextView android:id="@+id/v2" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Run this if downloads fail" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowDefault" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default browser" android:textSize="17sp"/><TextView android:id="@+id/defaultVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowClearHistory" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clear history" android:textSize="17sp"/><TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Delete the list of visited pages" android:textSize="14sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowAbout" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ABH Browser (GeckoView)" android:textSize="17sp"/><TextView android:id="@+id/v3" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Version 5.5-gecko (tap for page info)" android:textSize="13sp"/></LinearLayout>
               </LinearLayout></ScrollView>
             </LinearLayout>
@@ -1023,6 +1028,9 @@ jobs:
             urlBox.setOnEditorActionListener(goAction); homeSearch.setOnEditorActionListener(goAction)
             click(R.id.qGoogle) { open("https://www.google.com") }; click(R.id.qYouTube) { open("https://m.youtube.com") }
             click(R.id.qWiki) { open("https://www.wikipedia.org") }; click(R.id.qGit) { open("https://github.com") }
+            click(R.id.goBtn) { val q = homeSearch.text.toString(); if (q.isNotBlank()) { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(homeSearch.windowToken, 0); homeSearch.clearFocus(); open(q) } }
+            click(R.id.histBtn) { val box = findViewById<View>(R.id.histBox); if (box.visibility == View.VISIBLE) box.visibility = View.GONE else showHistory() }
+            click(R.id.rowClearHistory) { dlg().setTitle("Clear history?").setPositiveButton("Clear") { _, _ -> clearHistory(); toast("History cleared") }.setNegativeButton("Cancel", null).show() }
             click(R.id.reload) { if (!tabs[cur].home) { reloadTab(tabs[cur]) } }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
             click(R.id.tabActive) { dlTab = 0; refreshDl() }; click(R.id.tabDone) { dlTab = 1; refreshDl() }
             click(R.id.dlBack) { hidePages() }; click(R.id.dlRetryAll) { retryAllFailed() }; click(R.id.dlClear) { clearDownloadsTab() }
@@ -1031,7 +1039,6 @@ jobs:
             click(R.id.bBack) { onBackPressed() }
             click(R.id.bFwd) { val t = tabs[cur]; if (t.home && t.url.isNotEmpty()) { t.home = false; refresh() } else if (t.canGoForward) { t.tapAt = 0L; t.session.goForward() } }
             click(R.id.bHome) { tabs[cur].home = true; refresh() }
-            click(R.id.bAdd) { captureThumb(tabs.getOrNull(cur)); newTab(); showTab(tabs.size - 1) }
             click(R.id.bTabs) { showTabs() }; click(R.id.bMenu) { showMenu(it) }
             click(R.id.rowFolder) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE) }
             click(R.id.rowFolderReset) { prefs.edit().remove("folder").apply(); updateSettingsUi(); toast("Using default Downloads folder") }
@@ -1150,6 +1157,39 @@ jobs:
            private fun askDefaultBrowser() {
             if (isDefaultBrowser()) { openDefaultAppsSettings(); return }
             try { startActivityForResult(getSystemService(android.app.role.RoleManager::class.java).createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER), 83) } catch (e: Exception) { openDefaultAppsSettings() }
+           }
+           private val historyFile by lazy { File(filesDir, "history.json") }
+           private fun readHistory(): JSONArray = try { if (historyFile.exists()) JSONArray(historyFile.readText(Charsets.UTF_8)) else JSONArray() } catch (e: Exception) { JSONArray() }
+           private fun addHistory(url: String, title: String) {
+               if (!url.startsWith("http")) return
+               try {
+                   val old = readHistory(); val out = JSONArray(); var name = title
+                   for (i in 0 until old.length()) { val o = old.getJSONObject(i); if (o.getString("u") == url && name.isEmpty()) name = o.optString("t") }
+                   out.put(JSONObject().put("u", url).put("t", name))
+                   for (i in 0 until old.length()) { val o = old.getJSONObject(i); if (o.getString("u") != url && out.length() < 200) out.put(o) }
+                   historyFile.writeText(out.toString(), Charsets.UTF_8)
+               } catch (e: Exception) { }
+           }
+           private fun clearHistory() { historyFile.delete(); findViewById<View>(R.id.histBox).visibility = View.GONE }
+           private fun showHistory() {
+               val box = findViewById<android.widget.LinearLayout>(R.id.histBox); box.removeAllViews()
+               val a = readHistory()
+               if (a.length() == 0) { toast("No history yet"); box.visibility = View.GONE; return }
+               var row: android.widget.LinearLayout? = null
+               for (i in 0 until minOf(a.length(), 40)) {
+                   val o = a.getJSONObject(i); val u = o.getString("u")
+                   if (i % 2 == 0) { row = android.widget.LinearLayout(this); box.addView(row) }
+                   val tile = TextView(this)
+                   tile.text = o.optString("t").ifEmpty { Uri.parse(u).host ?: u }
+                   tile.gravity = android.view.Gravity.CENTER; tile.textSize = 14f; tile.maxLines = 2
+                   tile.ellipsize = android.text.TextUtils.TruncateAt.END; tile.setPadding(dp(10), dp(8), dp(10), dp(8))
+                   tile.setTextColor(urlBox.currentTextColor); tile.background = shape(col.card, 24)
+                   tile.setOnClickListener { box.visibility = View.GONE; open(u) }
+                   val lp = android.widget.LinearLayout.LayoutParams(0, dp(80), 1f); lp.setMargins(dp(6), dp(6), dp(6), dp(6))
+                   row!!.addView(tile, lp)
+               }
+               if (a.length() % 2 == 1 && a.length() < 40) row!!.addView(View(this), android.widget.LinearLayout.LayoutParams(0, 1, 1f).also { it.setMargins(dp(6), 0, dp(6), 0) })
+               box.visibility = View.VISIBLE
            }
            private fun click(id: Int, f: (View) -> Unit) { findViewById<View>(id).setOnClickListener { f(it) } }
            private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -1280,6 +1320,7 @@ jobs:
             gExt?.let { s.webExtensionController.setMessageDelegate(it, makeContentMsgDelegate(tab), "abh") }
             s.navigationDelegate = object : GeckoSession.NavigationDelegate {
              override fun onLocationChange(session: GeckoSession, url: String?, perms: List<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+               if (url != null && tab in tabs) addHistory(url, "")
               val u = url ?: ""
               tab.blank = u == "about:blank"
               if (tab.blank && !tab.popup && tab.url.startsWith("http")) return
@@ -1351,7 +1392,7 @@ jobs:
              }
             }
             s.contentDelegate = object : GeckoSession.ContentDelegate {
-             override fun onTitleChange(session: GeckoSession, title: String?) { tab.title = title ?: "" }
+             override fun onTitleChange(session: GeckoSession, title: String?) { tab.title = title ?: ""; if (tab in tabs) addHistory(tab.url, tab.title) }
              override fun onCrash(session: GeckoSession) { tabDied(tab) }
              override fun onKill(session: GeckoSession) { tabDied(tab) }
              override fun onCloseRequest(session: GeckoSession) {
