@@ -1244,6 +1244,7 @@ jobs:
              val i = if (isIntent) Intent.parseUri(u, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(u))
              fallback = i.getStringExtra("browser_fallback_url") ?: ""
              val scheme = (i.data?.scheme ?: "").lowercase(Locale.US)
+               toast("App link: " + u.substringBefore(':') + " / " + scheme)
              if (!gesture && scheme !in PAY_SCHEMES) return
              val now = System.currentTimeMillis(); if (now - lastAppOpen < 1500) return; lastAppOpen = now
              i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null; i.flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1252,8 +1253,12 @@ jobs:
              if (fallback.startsWith("http")) mainHandler.post { session.loadUri(fallback) } else toast("No app found to open this link")
             }
            }
+           private val PAY_HOSTS = listOf("atbroadband.in", "razorpay.com", "cashfree.com", "payu.in", "billdesk.com", "ccavenue.com", "paytm.in", "phonepe.com")
+           private fun isPayPage(u: String): Boolean { val h = Uri.parse(u).host ?: return false; return PAY_HOSTS.any { h == it || h.endsWith("." + it) } }
+           private val CHROME_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
            private fun wantsNewTab(from: String, to: String): Boolean {
             val src = siteKey(Uri.parse(from).host ?: ""); val dst = Uri.parse(to).host ?: ""
+            if (isPayPage(from) || isPayPage(to)) return true
             if (src in setOf("google.com", "youtube.com", "github.com", "wikipedia.org", "facebook.com", "instagram.com", "whatsapp.com")) return true
             if (dst == "accounts.google.com" || dst == "appleid.apple.com" || dst == "github.com") return true
             return false
@@ -1289,6 +1294,7 @@ jobs:
              override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { tab.canGoForward = canGoForward }
              override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
               val u = request.uri
+                if (!desktop && isPayPage(u)) session.settings.userAgentOverride = CHROME_UA
                 if (isAppLink(u)) { openAppLink(u, request.hasUserGesture, session); return GeckoResult.deny() }
               if (isAudioUrl(u)) {
                val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""
@@ -1330,6 +1336,7 @@ jobs:
             s.progressDelegate = object : GeckoSession.ProgressDelegate {
              override fun onPageStart(session: GeckoSession, url: String) {
               tab.progress = 10
+                session.settings.userAgentOverride = if (!desktop && isPayPage(url)) CHROME_UA else null
               if (tabs.getOrNull(cur) === tab && !tab.home) { pageBar.progress = 10; pageBar.visibility = View.VISIBLE }
              }
              override fun onPageStop(session: GeckoSession, success: Boolean) {
