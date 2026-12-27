@@ -875,7 +875,7 @@ jobs:
            var sawLogin = false; var askedSave = false; var entry = ""; var mode = -1; var lastSite = ""; var home = true; var thumb: Bitmap? = null
            var url = ""; var title = ""; var progress = 0; var canGoBack = false; var canGoForward = false
            var port: WebExtension.Port? = null; var sessionState: GeckoSession.SessionState? = null
-           var dead = false; var revivedAt = 0L
+           var dead = false; var revivedAt = 0L; var startedAt = 0L
            var pending = false; var pendingState: GeckoSession.SessionState? = null; var blank = false
            var popup = false; var hadPage = false; var opener: Tab? = null
            @Volatile var tapUrl = ""; @Volatile var tapAt = 0L
@@ -1023,7 +1023,7 @@ jobs:
             urlBox.setOnEditorActionListener(goAction); homeSearch.setOnEditorActionListener(goAction)
             click(R.id.qGoogle) { open("https://www.google.com") }; click(R.id.qYouTube) { open("https://m.youtube.com") }
             click(R.id.qWiki) { open("https://www.wikipedia.org") }; click(R.id.qGit) { open("https://github.com") }
-            click(R.id.reload) { if (!tabs[cur].home) { if (tabs[cur].dead) showTab(cur) else tabs[cur].session.reload() } }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
+            click(R.id.reload) { if (!tabs[cur].home) { reloadTab(tabs[cur]) } }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
             click(R.id.tabActive) { dlTab = 0; refreshDl() }; click(R.id.tabDone) { dlTab = 1; refreshDl() }
             click(R.id.dlBack) { hidePages() }; click(R.id.dlRetryAll) { retryAllFailed() }; click(R.id.dlClear) { clearDownloadsTab() }
             click(R.id.setBack) { hidePages() }; click(R.id.tabsBack) { hidePages() }
@@ -1244,7 +1244,6 @@ jobs:
              val i = if (isIntent) Intent.parseUri(u, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(u))
              fallback = i.getStringExtra("browser_fallback_url") ?: ""
              val scheme = (i.data?.scheme ?: "").lowercase(Locale.US)
-               toast("App link: " + u.substringBefore(':') + " / " + scheme)
              if (!gesture && scheme !in PAY_SCHEMES) return
              val now = System.currentTimeMillis(); if (now - lastAppOpen < 1500) return; lastAppOpen = now
              i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null; i.flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -1335,7 +1334,7 @@ jobs:
             }
             s.progressDelegate = object : GeckoSession.ProgressDelegate {
              override fun onPageStart(session: GeckoSession, url: String) {
-              tab.progress = 10
+              tab.progress = 10; tab.startedAt = System.currentTimeMillis()
                 session.settings.userAgentOverride = if (!desktop && isPayPage(url)) CHROME_UA else null
               if (tabs.getOrNull(cur) === tab && !tab.home) { pageBar.progress = 10; pageBar.visibility = View.VISIBLE }
              }
@@ -1531,11 +1530,22 @@ jobs:
             if (i >= 0 && i == cur && inFront && System.currentTimeMillis() - tab.revivedAt > 10000) showTab(i)
            }
            private fun reviveTab(t: Tab) {
-            t.dead = false; t.pending = false; t.pendingState = null; t.revivedAt = System.currentTimeMillis()
+            val st = t.sessionState
+            t.dead = false; t.pending = false; t.pendingState = null; t.port = null; t.revivedAt = System.currentTimeMillis()
             geckoView.releaseSession()
-            if (!t.session.isOpen) t.session.open(gRuntime!!)
+            try { if (t.session.isOpen) t.session.close() } catch (e: Exception) { }
+            t.session.open(gRuntime!!)
             geckoView.setSession(t.session)
-            if (t.url.startsWith("http")) t.session.loadUri(t.url)
+            if (!t.url.startsWith("http")) return
+            val asked = System.currentTimeMillis()
+            if (st != null) t.session.restoreState(st) else t.session.loadUri(t.url)
+            mainHandler.postDelayed({ if (t in tabs && t.startedAt < asked && t.session.isOpen) t.session.loadUri(t.url) }, 3000)
+           }
+           private fun reloadTab(t: Tab) {
+            if (t.dead || !t.session.isOpen) { reviveTab(t); return }
+            val asked = System.currentTimeMillis()
+            t.session.reload()
+            mainHandler.postDelayed({ if (tabs.getOrNull(cur) === t && !t.home && t.startedAt < asked) reviveTab(t) }, 2500)
            }
            private fun loadIfNeeded(t: Tab) {
             if (t.pending) {
@@ -2361,7 +2371,7 @@ jobs:
             } else if (svcOn) { try { stopService(Intent(this, DlService::class.java)) } catch (e: Exception) { }; svcOn = false; lastNotifText = "" }
            }
            private var inFront = false
-           override fun onResume() { super.onResume(); inFront = true; updateSettingsUi(); if (tabs.getOrNull(cur)?.dead == true) showTab(cur) }
+           override fun onResume() { super.onResume(); inFront = true; updateSettingsUi(); val t = tabs.getOrNull(cur); if (t != null && !t.home) { if (t.dead || !t.session.isOpen) reviveTab(t) else { geckoView.releaseSession(); geckoView.setSession(t.session); t.session.setActive(true) } } }
            override fun onPause() { inFront = false; super.onPause() }
            override fun onStop() { super.onStop(); captureThumb(tabs.getOrNull(cur)); saveTabs(); saveItemsAsync() }
 
