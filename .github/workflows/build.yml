@@ -991,6 +991,7 @@ jobs:
               .aboutConfigEnabled(true)
               .build()
              gRuntime = GeckoRuntime.create(applicationContext, rtSettings)
+             gRuntime!!.settings.inputAutoZoomEnabled = false
             }
             webExecutor = GeckoWebExecutor(gRuntime!!)
             installBridgeExtension()
