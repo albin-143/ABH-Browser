@@ -1231,6 +1231,27 @@ jobs:
            }
 
            private fun tappedLink(t: Tab): String = if (System.currentTimeMillis() - t.tapAt < 3000 && t.tapUrl.startsWith("http")) t.tapUrl else ""
+           private val PAY_SCHEMES = setOf("upi", "tez", "gpay", "phonepe", "paytmmp", "paytm", "bhim", "credpay", "mobikwik", "navi", "super", "tn", "amazonpay")
+           private fun isAppLink(u: String): Boolean {
+            val sc = u.substringBefore(':', "").lowercase(Locale.US)
+            return sc.isNotEmpty() && sc !in setOf("http", "https", "about", "data", "blob", "file", "content", "javascript", "resource", "moz-extension", "view-source", "ws", "wss", "magnet")
+           }
+           private var lastAppOpen = 0L
+           private fun openAppLink(u: String, gesture: Boolean, session: GeckoSession) {
+            var fallback = ""
+            try {
+             val isIntent = u.startsWith("intent:", true)
+             val i = if (isIntent) Intent.parseUri(u, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(u))
+             fallback = i.getStringExtra("browser_fallback_url") ?: ""
+             val scheme = (i.data?.scheme ?: "").lowercase(Locale.US)
+             if (!gesture && scheme !in PAY_SCHEMES) return
+             val now = System.currentTimeMillis(); if (now - lastAppOpen < 1500) return; lastAppOpen = now
+             i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null; i.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+             startActivity(i)
+            } catch (e: Exception) {
+             if (fallback.startsWith("http")) mainHandler.post { session.loadUri(fallback) } else toast("No app found to open this link")
+            }
+           }
            private fun wantsNewTab(from: String, to: String): Boolean {
             val src = siteKey(Uri.parse(from).host ?: ""); val dst = Uri.parse(to).host ?: ""
             if (src in setOf("google.com", "youtube.com", "github.com", "wikipedia.org", "facebook.com", "instagram.com", "whatsapp.com")) return true
@@ -1268,6 +1289,7 @@ jobs:
              override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { tab.canGoForward = canGoForward }
              override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
               val u = request.uri
+                if (isAppLink(u)) { openAppLink(u, request.hasUserGesture, session); return GeckoResult.deny() }
               if (isAudioUrl(u)) {
                val th = if (System.currentTimeMillis() - pendingClickTime < 5000) pendingClickName else ""
                startDirectNamed(u, th, tab.url.ifEmpty { u }, tab.profile, "", true, currentWebUa())
@@ -1284,7 +1306,12 @@ jobs:
               }
               return GeckoResult.allow()
              }
-             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+             override fun onSubframeLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+                if (isAppLink(request.uri)) { openAppLink(request.uri, request.hasUserGesture, session); return GeckoResult.deny() }
+                return GeckoResult.allow()
+               }
+               override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                if (isAppLink(uri)) { openAppLink(uri, false, session); return GeckoResult.fromValue<GeckoSession>(null) }
               if (!wantsNewTab(tab.url, uri)) {
                val tapped = tappedLink(tab)
                val wanted = if (siteKey(Uri.parse(uri).host ?: "") == siteKey(Uri.parse(tab.url).host ?: "")) uri else tapped
