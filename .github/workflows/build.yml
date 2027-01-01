@@ -105,7 +105,11 @@ jobs:
               targetSdk = 34
               versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1
               versionName = (project.findProperty("vName") as String?) ?: "5.5-gecko"
-              ndk { abiFilters += listOf("arm64-v8a") }
+            }
+            flavorDimensions += "abi"
+            productFlavors {
+              create("arm64") { dimension = "abi"; ndk { abiFilters += "arm64-v8a" } }
+              create("arm32") { dimension = "abi"; ndk { abiFilters += "armeabi-v7a" } }
             }
             signingConfigs { create("abh") { storeFile = rootProject.file("abh.keystore"); storePassword = "abhbrowser"; keyAlias = "abh"; keyPassword = "abhbrowser" } }
             buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("abh") } }
@@ -114,7 +118,8 @@ jobs:
             packaging { jniLibs { useLegacyPackaging = true } }
           }
           dependencies {
-            implementation("org.mozilla.geckoview:geckoview-arm64-v8a:138.0.20250512124033")
+            "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:138.0.20250512124033")
+            "arm32Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:138.0.20250512124033")
             implementation("io.github.junkfood02.youtubedl-android:library:0.17.2")
             implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.2")
             implementation("org.jsoup:jsoup:1.17.2")
@@ -126,6 +131,8 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
+            <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+            <uses-feature android:name="android.software.leanback" android:required="false" />
             <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -134,9 +141,9 @@ jobs:
             <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
             <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
+            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:banner="@drawable/ic_logo" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
               <activity android:name="com.example.ytdl.MainActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize">
-                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="http" /><data android:scheme="https" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
               </activity>
@@ -3110,4 +3117,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: abh-browser-test-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/*/debug/*.apk
