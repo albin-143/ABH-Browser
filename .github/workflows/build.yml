@@ -101,15 +101,11 @@ jobs:
             namespace = "com.example.ytdl"; compileSdk = 35
             defaultConfig {
               applicationId = "com.abh.browser.test"
-              minSdk = 26
+              minSdk = 29
               targetSdk = 34
               versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1
               versionName = (project.findProperty("vName") as String?) ?: "5.5-gecko"
-            }
-            flavorDimensions += "abi"
-            productFlavors {
-              create("arm64") { dimension = "abi"; ndk { abiFilters += "arm64-v8a" } }
-              create("arm32") { dimension = "abi"; ndk { abiFilters += "armeabi-v7a" } }
+              ndk { abiFilters += listOf("arm64-v8a") }
             }
             signingConfigs { create("abh") { storeFile = rootProject.file("abh.keystore"); storePassword = "abhbrowser"; keyAlias = "abh"; keyPassword = "abhbrowser" } }
             buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("abh") } }
@@ -118,8 +114,7 @@ jobs:
             packaging { jniLibs { useLegacyPackaging = true } }
           }
           dependencies {
-            "arm64Implementation"("org.mozilla.geckoview:geckoview-arm64-v8a:138.0.20250512124033")
-            "arm32Implementation"("org.mozilla.geckoview:geckoview-armeabi-v7a:138.0.20250512124033")
+            implementation("org.mozilla.geckoview:geckoview-arm64-v8a:138.0.20250512124033")
             implementation("io.github.junkfood02.youtubedl-android:library:0.17.2")
             implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.17.2")
             implementation("org.jsoup:jsoup:1.17.2")
@@ -131,8 +126,6 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET" />
-            <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-            <uses-feature android:name="android.software.leanback" android:required="false" />
             <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
             <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -141,9 +134,9 @@ jobs:
             <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
             <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
             <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:banner="@drawable/ic_logo" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
+            <application android:allowBackup="true" android:largeHeap="true" android:requestLegacyExternalStorage="true" android:usesCleartextTraffic="true" android:label="ABH Browser" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme">
               <activity android:name="com.example.ytdl.MainActivity" android:launchMode="singleTask" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" android:windowSoftInputMode="adjustResize">
-                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /><category android:name="android.intent.category.LEANBACK_LAUNCHER" /></intent-filter>
+                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="http" /><data android:scheme="https" /></intent-filter>
                 <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
               </activity>
@@ -763,14 +756,24 @@ jobs:
             <LinearLayout android:id="@+id/setPage" android:tag="bg" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clickable="true" android:visibility="gone">
               <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="8dp"><ImageButton android:id="@+id/setBack" android:layout_width="48dp" android:layout_height="48dp" android:src="@drawable/ic_back" android:contentDescription="setBack" android:background="?android:attr/selectableItemBackgroundBorderless"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Settings" android:textSize="20sp" android:textStyle="bold"/></LinearLayout>
               <ScrollView android:layout_width="match_parent" android:layout_height="match_parent"><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:tag="accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="22dp" android:paddingBottom="4dp" android:text="Downloads" android:textSize="15sp" android:textStyle="bold"/>
+                <LinearLayout android:id="@+id/rowDownloads" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Downloads" android:textSize="17sp"/><TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="See your downloaded files" android:textSize="14sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowFab" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Download button" android:textSize="17sp"/><TextView android:id="@+id/fabVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="ON" android:textSize="14sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowFolder" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Download folder" android:textSize="17sp"/><TextView android:id="@+id/folderVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Downloads (default)" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowFolderReset" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Reset download folder" android:textSize="17sp"/><TextView android:id="@+id/v1" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Use the default Downloads folder" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowMaxDl" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Simultaneous downloads" android:textSize="17sp"/><TextView android:id="@+id/maxDlVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="3" android:textSize="13sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
+                <TextView android:tag="accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="22dp" android:paddingBottom="4dp" android:text="GitHub" android:textSize="15sp" android:textStyle="bold"/>
+                <LinearLayout android:id="@+id/rowGhUpload" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Upload folder to GitHub" android:textSize="17sp"/><TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Open the repository page first" android:textSize="14sp"/></LinearLayout>
+                <TextView android:tag="accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="22dp" android:paddingBottom="4dp" android:text="Logins" android:textSize="15sp" android:textStyle="bold"/>
+                <LinearLayout android:id="@+id/rowSaveLogin" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Save login for this site" android:textSize="17sp"/><TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Open the site first" android:textSize="14sp"/></LinearLayout>
+                <LinearLayout android:id="@+id/rowAskLogin" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ask login for ALL sites" android:textSize="17sp"/><TextView android:id="@+id/askVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OFF" android:textSize="14sp"/></LinearLayout>
+                <TextView android:tag="accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="22dp" android:paddingBottom="4dp" android:text="Display" android:textSize="15sp" android:textStyle="bold"/>
                 <LinearLayout android:id="@+id/rowTheme" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Theme" android:textSize="17sp"/><TextView android:id="@+id/themeVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Auto" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowOrientation" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Screen orientation" android:textSize="17sp"/><TextView android:id="@+id/orientVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Auto" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowDesktop" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Desktop mode" android:textSize="17sp"/><TextView android:id="@+id/desktopVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="OFF" android:textSize="13sp"/></LinearLayout>
+                <TextView android:tag="accent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="22dp" android:paddingBottom="4dp" android:text="General" android:textSize="15sp" android:textStyle="bold"/>
                 <LinearLayout android:id="@+id/rowCookies" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Use YouTube login cookies" android:textSize="17sp"/><TextView android:id="@+id/cookiesVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="OFF" android:textSize="13sp"/></LinearLayout>
-                <LinearLayout android:id="@+id/rowMaxDl" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Simultaneous downloads" android:textSize="17sp"/><TextView android:id="@+id/maxDlVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="3" android:textSize="13sp"/></LinearLayout>
-                <LinearLayout android:id="@+id/rowBattery" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Keep downloading in background" android:textSize="17sp"/><TextView android:id="@+id/batteryVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowUpdate" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Update downloader engine" android:textSize="17sp"/><TextView android:id="@+id/v2" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Run this if downloads fail" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowDefault" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Default browser" android:textSize="17sp"/><TextView android:id="@+id/defaultVal" android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="" android:textSize="13sp"/></LinearLayout>
                 <LinearLayout android:id="@+id/rowClearHistory" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="18dp" android:clickable="true" android:focusable="true" android:background="?android:attr/selectableItemBackground"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clear history" android:textSize="17sp"/><TextView android:tag="sec" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Delete the list of visited pages" android:textSize="14sp"/></LinearLayout>
@@ -1038,6 +1041,11 @@ jobs:
             click(R.id.goBtn) { val q = homeSearch.text.toString(); if (q.isNotBlank()) { (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(homeSearch.windowToken, 0); homeSearch.clearFocus(); open(q) } }
             click(R.id.histBtn) { val box = findViewById<View>(R.id.histBox); if (box.visibility == View.VISIBLE) box.visibility = View.GONE else showHistory() }
             click(R.id.rowClearHistory) { dlg().setTitle("Clear history?").setPositiveButton("Clear") { _, _ -> clearHistory(); toast("History cleared") }.setNegativeButton("Cancel", null).show() }
+            click(R.id.rowDownloads) { hidePages(); showPage(dlPage) }
+            click(R.id.rowFab) { val on = !prefs.getBoolean("fabOn", true); prefs.edit().putBoolean("fabOn", on).apply(); updateFab(); updateSettingsUi() }
+            click(R.id.rowGhUpload) { hidePages(); openGithubUploadDialog() }
+            click(R.id.rowSaveLogin) { hidePages(); saveLoginDialog() }
+            click(R.id.rowAskLogin) { askLogin = !askLogin; prefs.edit().putBoolean("askLogin2", askLogin).apply(); updateSettingsUi() }
             click(R.id.reload) { if (!tabs[cur].home) { reloadTab(tabs[cur]) } }; click(R.id.star) { addBookmark() }; click(R.id.bDl) { showPage(dlPage) }
             click(R.id.tabActive) { dlTab = 0; refreshDl() }; click(R.id.tabDone) { dlTab = 1; refreshDl() }
             click(R.id.dlBack) { hidePages() }; click(R.id.dlRetryAll) { retryAllFailed() }; click(R.id.dlClear) { clearDownloadsTab() }
@@ -1159,10 +1167,10 @@ jobs:
             if (!tabs[cur].home) { captureThumb(tabs[cur]); newTab(); showTab(tabs.size - 1) }
             open(Regex("https?://\\S+").find(txt)?.value ?: txt)
            }
-           private fun isDefaultBrowser(): Boolean = if (Build.VERSION.SDK_INT < 29) false else try { getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) } catch (e: Exception) { false }
+           private fun isDefaultBrowser(): Boolean = try { getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) } catch (e: Exception) { false }
            private fun openDefaultAppsSettings() { try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Open phone Settings > Default apps") } }
            private fun askDefaultBrowser() {
-            if (Build.VERSION.SDK_INT < 29 || isDefaultBrowser()) { openDefaultAppsSettings(); return }
+            if (isDefaultBrowser()) { openDefaultAppsSettings(); return }
             try { startActivityForResult(getSystemService(android.app.role.RoleManager::class.java).createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER), 83) } catch (e: Exception) { openDefaultAppsSettings() }
            }
            private val historyFile by lazy { File(filesDir, "history.json") }
@@ -1254,7 +1262,7 @@ jobs:
             findViewById<TextView>(R.id.batteryVal).text = try { if ((getSystemService(POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)) "Allowed (best)" else "Tap to allow - needed so downloads continue when app is closed" } catch (e: Exception) { "" }
             findViewById<TextView>(R.id.themeVal).text = when (theme) { 1 -> "Light (day)"; 2 -> "Dark (night)"; else -> "Auto (follow system)" }
             findViewById<TextView>(R.id.orientVal).text = when (orient) { 1 -> "Landscape"; 2 -> "Portrait"; else -> "Auto (follow phone)" }
-            findViewById<TextView>(R.id.desktopVal).text = if (desktop) "ON" else "OFF"; findViewById<TextView>(R.id.cookiesVal).text = if (cookiesOn) "ON" else "OFF - turn ON if you see sign in / not a bot errors"
+            findViewById<TextView>(R.id.fabVal).text = if (prefs.getBoolean("fabOn", true)) "ON" else "OFF"; findViewById<TextView>(R.id.askVal).text = if (askLogin) "ON" else "OFF"; findViewById<TextView>(R.id.desktopVal).text = if (desktop) "ON" else "OFF"; findViewById<TextView>(R.id.cookiesVal).text = if (cookiesOn) "ON" else "OFF - turn ON if you see sign in / not a bot errors"
            }
            override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); if (theme == 0) applyTheme(); if (newConfig.orientation != Configuration.ORIENTATION_LANDSCAPE) setBarsHidden(false); if (tabsPage.visibility == View.VISIBLE) { tabsGrid.numColumns = if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2; tabsAdapter.notifyDataSetChanged() } }
 
@@ -1889,7 +1897,7 @@ jobs:
              val mime = "text/plain"; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(fileName, "")
              var uri: Uri? = null
              if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)); uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } catch (e: Exception) { uri = null }
-             if (uri == null && Build.VERSION.SDK_INT >= 29) uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) })
+             if (uri == null) uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) })
              val u = uri ?: return null
              contentResolver.openOutputStream(u)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
              outName
@@ -2504,7 +2512,7 @@ jobs:
            private fun showMenu(anchor: View) {
             val pm = PopupMenu(ContextThemeWrapper(this, if (dark) android.R.style.Theme_Material else android.R.style.Theme_Material_Light), anchor)
             pm.menu.add(0, 1, 0, if (desktop) "Desktop mode: ON" else "Desktop mode: OFF"); pm.menu.add(0, 6, 1, if (orient == 1) "Landscape mode: ON" else "Landscape mode: OFF")
-            pm.menu.add(0, 2, 2, "Downloads"); pm.menu.add(0, 7, 3, "Upload folder to GitHub"); pm.menu.add(0, 3, 4, "Bookmarks"); pm.menu.add(0, 4, 5, "Share link"); pm.menu.add(0, 5, 6, "Settings"); pm.menu.add(0, 8, 7, if (prefs.getBoolean("fabOn", true)) "Download button: ON" else "Download button: OFF"); pm.menu.add(0, 9, 8, "Save login for this site"); pm.menu.add(0, 10, 9, "Saved logins"); pm.menu.add(0, 11, 10, if (askLogin) "Ask login for ALL sites: ON" else "Ask login for ALL sites: OFF")
+            pm.menu.add(0, 3, 4, "Bookmarks"); pm.menu.add(0, 4, 5, "Share link"); pm.menu.add(0, 5, 6, "Settings"); pm.menu.add(0, 10, 9, "Saved logins")
             pm.menu.add(0, 12, 11, "Open in Chrome")
             pm.setOnMenuItemClickListener {
              when (it.itemId) {
@@ -2803,7 +2811,6 @@ jobs:
              val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
              val cleanFolder = sanitizeFolder(d.folder); var uri: Uri? = null; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(f.name, cleanFolder)
              if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = if (cleanFolder.isEmpty()) DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)) else ensureSafDir(t, cleanFolder); if (parent != null) { uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } } catch (e: Exception) { uri = null }
-             if (uri == null && Build.VERSION.SDK_INT < 29) throw Exception("Downloads need Android 10, or choose a download folder first")
              if (uri == null) { val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder; uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, rel) }) }
              val u = uri ?: throw Exception("Could not create file in the download folder"); contentResolver.openOutputStream(u)?.use { out -> f.inputStream().use { it.copyTo(out) } }; d.uri = u.toString(); d.mime = mime; d.name = outName
             }
@@ -2823,7 +2830,6 @@ jobs:
               contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(t, curId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(0) == name) { ex = true; break } }
               return ex
              }
-             if (Build.VERSION.SDK_INT < 29) return false
              val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder
              var ex2 = false
              contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?", arrayOf(name, "$rel/"), null)?.use { c -> ex2 = c.moveToFirst() }
@@ -3054,7 +3060,7 @@ jobs:
              try {
               val outName = sanitizeName(entryName.substringAfterLast('/')).ifEmpty { "app.apk" }
               val cv = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive"); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) }
-              val target = if (Build.VERSION.SDK_INT >= 29) contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) else null
+              val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
               if (target != null) {
                contentResolver.openInputStream(u)?.use { ins -> java.util.zip.ZipInputStream(ins).use { zis -> var ze = zis.nextEntry; while (ze != null) { if (ze.name == entryName) { contentResolver.openOutputStream(target)?.use { os -> zis.copyTo(os) }; break }; ze = zis.nextEntry } } }
                out = target
@@ -3118,9 +3124,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: abh-TV-32bit-APK
-          path: app/build/outputs/apk/arm32/debug/*.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: abh-Phone-64bit-APK
-          path: app/build/outputs/apk/arm64/debug/*.apk
+          name: abh-browser-test-APK
+          path: app/build/outputs/apk/debug/*.apk
