@@ -2985,12 +2985,44 @@ jobs:
             return true
            }
 
+           private fun parallelFetch(d: DlItem, g: Int, tmpFile: File): Boolean {
+               val tmp = File(tmpFile.parentFile, "par.bin")
+               fun conn(range: String): HttpURLConnection { val c = URL(d.link).openConnection() as HttpURLConnection; c.connectTimeout = 20000; c.readTimeout = 30000; c.setRequestProperty("User-Agent", d.ua ?: GECKO_MOBILE_UA); c.setRequestProperty("Range", range); return c }
+               try {
+                   val probe = conn("bytes=0-0")
+                   val total = if (probe.responseCode == 206) probe.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: 0L else 0L
+                   probe.disconnect()
+                   if (total < 8L * 1024L * 1024L) return false
+                   java.io.RandomAccessFile(tmp, "rw").use { it.setLength(total) }
+                   d.total = total
+                   val done = java.util.concurrent.atomic.AtomicLong(0L); val failed = AtomicBoolean(false)
+                   val part = total / 4
+                   val workers = (0 until 4).map { i -> Thread {
+                       try {
+                           val from = i * part; val to = if (i == 3) total - 1 else from + part - 1
+                           val c = conn("bytes=$from-$to")
+                           if (c.responseCode != 206) throw Exception("No range")
+                           java.io.RandomAccessFile(tmp, "rw").use { out -> out.seek(from); var pos = from
+                               c.inputStream.use { ins -> val buf = ByteArray(262144)
+                                   while (!failed.get() && d.stop == 0 && d.gen == g) { val n = ins.read(buf); if (n < 0) break; out.write(buf, 0, n); pos += n; val now = done.addAndGet(n.toLong()); d.done = now; d.progress = (now * 100 / total).toInt().coerceIn(0, 100); ui() } } 
+                               if (pos <= to && d.stop == 0 && d.gen == g) failed.set(true) }
+                           c.disconnect()
+                       } catch (e: Exception) { failed.set(true) }
+                   }.also { it.start() } }
+                   workers.forEach { it.join() }
+                   if (failed.get() || d.stop != 0 || d.gen != g) { tmp.delete(); return false }
+                   tmpFile.delete()
+                   return tmp.renameTo(tmpFile)
+               } catch (e: Exception) { tmp.delete(); return false }
+           }
            private fun runDirect(d: DlItem, g: Int) {
             if (d.stop != 0 || d.gen != g) return; d.state = 1; ui(); val dir = File(filesDir, "parts/" + d.id)
             try {
              dir.mkdirs(); val tmpFile = File(dir, "part.bin"); var completed = false
+             val fast = (Uri.parse(d.link).host ?: "").endsWith("blob.core.windows.net") && parallelFetch(d, g, tmpFile)
+             if (fast) { try { d.extBody?.close() } catch (e: Exception) { }; d.extBody = null; completed = true }
              val eb = d.extBody
-             if (eb != null) {
+             if (fast || d.stop != 0 || d.gen != g) { } else if (eb != null) {
               d.extBody = null
               var done = 0L
               eb.use { ins -> FileOutputStream(tmpFile, false).use { out -> val buf = ByteArray(262144); while (true) { val n = ins.read(buf); if (n < 0) { completed = true; break }; if (d.stop != 0 || d.gen != g) break; out.write(buf, 0, n); done += n; d.done = done; if (d.total > 0) d.progress = (done * 100 / d.total).toInt().coerceIn(0, 100); ui() } } }
