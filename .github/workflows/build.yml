@@ -101,7 +101,7 @@ jobs:
             namespace = "com.example.ytdl"; compileSdk = 35
             defaultConfig {
               applicationId = "com.abh.browser.test"
-              minSdk = 29
+              minSdk = 26
               targetSdk = 34
               versionCode = (project.findProperty("vCode") as String?)?.toIntOrNull() ?: 1
               versionName = (project.findProperty("vName") as String?) ?: "5.5-gecko"
@@ -1159,10 +1159,10 @@ jobs:
             if (!tabs[cur].home) { captureThumb(tabs[cur]); newTab(); showTab(tabs.size - 1) }
             open(Regex("https?://\\S+").find(txt)?.value ?: txt)
            }
-           private fun isDefaultBrowser(): Boolean = try { getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) } catch (e: Exception) { false }
+           private fun isDefaultBrowser(): Boolean = if (Build.VERSION.SDK_INT < 29) false else try { getSystemService(android.app.role.RoleManager::class.java).isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) } catch (e: Exception) { false }
            private fun openDefaultAppsSettings() { try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } catch (e: Exception) { toast("Open phone Settings > Default apps") } }
            private fun askDefaultBrowser() {
-            if (isDefaultBrowser()) { openDefaultAppsSettings(); return }
+            if (Build.VERSION.SDK_INT < 29 || isDefaultBrowser()) { openDefaultAppsSettings(); return }
             try { startActivityForResult(getSystemService(android.app.role.RoleManager::class.java).createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER), 83) } catch (e: Exception) { openDefaultAppsSettings() }
            }
            private val historyFile by lazy { File(filesDir, "history.json") }
@@ -1889,7 +1889,7 @@ jobs:
              val mime = "text/plain"; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(fileName, "")
              var uri: Uri? = null
              if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)); uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } catch (e: Exception) { uri = null }
-             if (uri == null) uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) })
+             if (uri == null && Build.VERSION.SDK_INT >= 29) uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) })
              val u = uri ?: return null
              contentResolver.openOutputStream(u)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
              outName
@@ -2803,6 +2803,7 @@ jobs:
              val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
              val cleanFolder = sanitizeFolder(d.folder); var uri: Uri? = null; val tree = prefs.getString("folder", "") ?: ""; val outName = uniqueSavedName(f.name, cleanFolder)
              if (tree.isNotEmpty()) try { val t = Uri.parse(tree); val parent = if (cleanFolder.isEmpty()) DocumentsContract.buildDocumentUriUsingTree(t, DocumentsContract.getTreeDocumentId(t)) else ensureSafDir(t, cleanFolder); if (parent != null) { uri = DocumentsContract.createDocument(contentResolver, parent, mime, outName) } } catch (e: Exception) { uri = null }
+             if (uri == null && Build.VERSION.SDK_INT < 29) throw Exception("Downloads need Android 10, or choose a download folder first")
              if (uri == null) { val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder; uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, mime); put(MediaStore.MediaColumns.RELATIVE_PATH, rel) }) }
              val u = uri ?: throw Exception("Could not create file in the download folder"); contentResolver.openOutputStream(u)?.use { out -> f.inputStream().use { it.copyTo(out) } }; d.uri = u.toString(); d.mime = mime; d.name = outName
             }
@@ -2822,6 +2823,7 @@ jobs:
               contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(t, curId), arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c -> while (c.moveToNext()) if (c.getString(0) == name) { ex = true; break } }
               return ex
              }
+             if (Build.VERSION.SDK_INT < 29) return false
              val rel = if (cleanFolder.isEmpty()) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_DOWNLOADS + "/" + cleanFolder
              var ex2 = false
              contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID), MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?", arrayOf(name, "$rel/"), null)?.use { c -> ex2 = c.moveToFirst() }
@@ -3052,7 +3054,7 @@ jobs:
              try {
               val outName = sanitizeName(entryName.substringAfterLast('/')).ifEmpty { "app.apk" }
               val cv = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, outName); put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive"); put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS) }
-              val target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+              val target = if (Build.VERSION.SDK_INT >= 29) contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) else null
               if (target != null) {
                contentResolver.openInputStream(u)?.use { ins -> java.util.zip.ZipInputStream(ins).use { zis -> var ze = zis.nextEntry; while (ze != null) { if (ze.name == entryName) { contentResolver.openOutputStream(target)?.use { os -> zis.copyTo(os) }; break }; ze = zis.nextEntry } } }
                out = target
@@ -3116,5 +3118,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: abh-browser-test-APK
-          path: app/build/outputs/apk/*/debug/*.apk
+          name: abh-TV-32bit-APK
+          path: app/build/outputs/apk/arm32/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abh-Phone-64bit-APK
+          path: app/build/outputs/apk/arm64/debug/*.apk
